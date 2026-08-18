@@ -1,0 +1,8 @@
+{
+  "name": "ui-design-harness-tools",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright": "^1.55.0"
+  }
+}

@@ -1,7 +1,47 @@
 # Tools
 
-Keep this directory nearly empty.
+Keep this directory nearly empty. Tools handle deterministic mechanics; the Agent retains design judgment.
 
-Add a small tool only when the same deterministic, mechanical operation has become a real repeated cost. Good candidates include contact sheets, image trimming/conversion, SVG optimization, and browser capture.
+## `images.py`
 
-Do not put design judgment, workflow state, prompt libraries, or project architecture here. The Agent already provides those capabilities.
+One dependency:
+
+```powershell
+python -m pip install -r tools\requirements.txt
+```
+
+Commands:
+
+```text
+info           inspect dimensions, mode, alpha and bytes
+contact-sheet  arrange files or one-level directories for visual comparison
+trim           remove transparent or near-uniform borders
+convert        change format and optionally downscale without upscaling
+```
+
+Run `python tools\images.py <command> --help` for options.
+
+## `capture-page.mjs`
+
+Capture a running UI at a known viewport so a multimodal Agent can inspect the actual result:
+
+```powershell
+npm install --prefix tools
+npx --prefix tools playwright install chromium
+
+node tools\capture-page.mjs http://localhost:3000 work\home-desktop.png `
+  --width 1440 --height 1000 --full-page
+```
+
+Useful options:
+
+```text
+--wait-for <selector>       wait for important UI to become visible
+--delay <milliseconds>      allow deterministic animations/data to settle
+--theme light|dark          emulate the desired color scheme
+--device-scale-factor <n>   capture at a higher pixel density
+```
+
+The project still owns how its application is built and served. This script only opens a URL and captures it.
+
+Add another tool only when the same mechanical operation has become a real repeated cost. Do not put design judgment, workflow state, prompt libraries, or project architecture here.
