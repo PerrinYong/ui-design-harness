@@ -1,0 +1,11 @@
+.DS_Store
+Thumbs.db
+
+node_modules/
+__pycache__/
+*.py[cod]
+
+# Project workspaces may be private; the reusable template remains public.
+workspace/*
+!workspace/_template/
+!workspace/_template/**
