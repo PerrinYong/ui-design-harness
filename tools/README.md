@@ -2,6 +2,14 @@
 
 Keep this directory nearly empty. Tools handle deterministic mechanics; the Agent retains design judgment.
 
+## `preflight.py`
+
+Verify the environment can run a full delivery (Python, Pillow, Node, Playwright, Chromium, git, template integrity). Every FAIL line includes its fix command:
+
+```powershell
+python tools\preflight.py
+```
+
 ## `images.py`
 
 One dependency:

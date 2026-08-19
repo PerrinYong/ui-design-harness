@@ -46,10 +46,19 @@ workspace/
 复制模板即可开始：
 
 ```powershell
+# 首次使用：安装工具依赖并自检环境
+python -m pip install -r tools\requirements.txt
+npm install --prefix tools
+npx --prefix tools playwright install chromium
+python tools\preflight.py
+
+# 每个项目：复制模板
 Copy-Item -Recurse workspace\_template workspace\my-project
 ```
 
-把项目需求写入 `brief.md`，把总体美术风格类型与基调写入 `style.md`，把图片放入 `anchors/`，然后直接向 Agent 描述创作目标。
+把项目需求写入 `brief.md`，把总体美术风格类型与基调写入 `style.md`，把 2–6 张锚定图放入 `anchors/`，然后直接向 Agent 描述创作目标。
+
+**完整的使用说明（环境、素材准备质量指南、驱动 Prompt、验收、故障排查）见 [使用手册](docs/user-guide.md)。**
 
 ## Human 使用：如何驱动 Agent
 
