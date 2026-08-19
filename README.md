@@ -10,6 +10,13 @@ Context + Tools + Workspace （+ 收费交付时的生产管线）
 
 日常创作完全自由；当任务是**收费的完整交付**时，Agent 按 [生产管线](docs/pipeline.md) 执行，以最少成本达到最佳审美质量。商业化定位与路线见 [产品蓝图](docs/product-blueprint.md)，模型选择见 [模型路由](docs/model-routing.md)。
 
+## 两种执行方式
+
+详见 [执行方式](docs/execution-modes.md)。两者共享同一 workspace 契约、pipeline 与交付契约（UI Canvas：HTML/CSS 元素树 + 截图 + 素材 + manifest.json）：
+
+- **Mode A — Agent Harness（当前主用）**：人把本仓库作为 Agent 工作目录，用 [使用手册](docs/user-guide.md) 的三次核心输入直接驱动交付；
+- **Mode B — 程序接口（独立站预留）**：程序通过 `tools/deliver.py` 的 `init` / `prompt` / `collect` 三个入口物化输入、获取标准驱动提示、校验并清点交付（manifest.json），Agent runtime 外接可替换。
+
 ## 核心模型
 
 整个工程只有五个概念：

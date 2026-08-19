@@ -38,4 +38,5 @@ When the task is a paid, full-scope delivery (style document + anchors -> UI ass
 - Build the interface with code; generate art assets **just in time** when the interface needs them, per `docs/model-routing.md` tiers (FAST for drafts, PREMIUM only for refining chosen work).
 - Every page must pass the see-and-refine loop: screenshot, compare against DESIGN.md and anchors, fix only the 1-3 highest-impact problems per round, preserve successful areas.
 - Collect the final asset system from the actual UI at delivery time; do not pre-build asset libraries.
+- Run `python tools/deliver.py collect --project <name>` after packaging and confirm `complete: true`.
 - Record one line of actual API cost per delivery in the project log.

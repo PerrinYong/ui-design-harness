@@ -104,9 +104,12 @@ code -> run -> capture-page.mjs 截图（目标视口）
 output/delivery/
 |-- DESIGN.md          # 最终版设计系统（tokens + 视觉理由）
 |-- assets/            # 从实际 UI 归集：SVG/PNG/WebP，含透明版
-|-- ui/                # 可运行代码 + 各视口截图
-`-- README.md          # tokens 用法、素材命名、如何追加生产同风格素材
+|-- ui/                # 可运行代码（UI Canvas）+ 各视口截图
+|-- README.md          # tokens 用法、素材命名、如何追加生产同风格素材
+`-- manifest.json      # 机器可读清单（deliver.py collect 生成）
 ```
+
+打包后运行 `python tools/deliver.py collect --project <name>`，确认 `complete: true`（这是交付完整性的机器门）。
 
 **人审门 2**：对照 brief 核对范围；运行 UI 走查；LOG 记一行实际 API 成本。
 

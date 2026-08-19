@@ -2,6 +2,8 @@
 
 从零开始，用本工程完成一次「美术风格文档 + 锚定图 → UI 系统素材 → 成熟 UI 界面」的完整交付。
 
+本手册对应 **Mode A（Agent Harness）**——人直接驱动 Agent。程序化驱动（独立站）见 [执行方式](execution-modes.md) 的 Mode B。
+
 按顺序执行四步：**准备环境 → 准备素材 → 驱动 Agent → 验收交付**。
 
 ---
@@ -136,8 +138,15 @@ Agent 停在交付点后：
 |---|---|
 | `DESIGN.md` | 最终设计系统：tokens（frontmatter）+ 视觉理由（散文），追加生产同风格素材的依据 |
 | `assets/` | 从实际 UI 归集的全部素材：SVG / PNG / WebP，含透明版；命名语义化 |
-| `ui/` | 可运行前端代码 + 各视口截图 |
+| `ui/` | 可运行前端代码（UI Canvas 本体）+ 各视口截图 |
 | `README.md` | tokens 用法、素材清单、如何追加生产同风格素材（含生成配置） |
+| `manifest.json` | 机器可读交付清单（页面/截图/素材/校验和） |
+
+可用一条命令校验交付完整性并生成/刷新 manifest（exit 0 = 完整）：
+
+```powershell
+python tools\deliver.py collect --project my-project
+```
 
 后续追加需求（新页面、新素材）直接在同一 workspace 让 Agent 继续——DESIGN.md 与已有成果保证风格一致性，无需重新走方向选择。
 

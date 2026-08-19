@@ -10,6 +10,22 @@ Verify the environment can run a full delivery (Python, Pillow, Node, Playwright
 python tools\preflight.py
 ```
 
+## `deliver.py`
+
+Programmatic entry points for service-driven deliveries (Mode B in `docs/execution-modes.md`). Deterministic only — the Agent runtime stays external:
+
+```powershell
+# materialize a workspace from job inputs
+python tools\deliver.py init --project my-proj --prompt "..." --style-text "..." --anchor ref1.png
+
+# print the standard driving prompt (start = UNDERSTAND+DIVERGE; continue = BUILD..DELIVER)
+python tools\deliver.py prompt --project my-proj
+python tools\deliver.py prompt --project my-proj --phase continue --direction "B, merge C's materials"
+
+# validate the delivery and write manifest.json (exit 0 = complete)
+python tools\deliver.py collect --project my-proj
+```
+
 ## `images.py`
 
 One dependency:
