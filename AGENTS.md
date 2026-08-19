@@ -31,11 +31,11 @@ Do not create documentation, manifests, schemas, registries, workflows, or abstr
 
 ## Paid delivery discipline
 
-When the task is a paid, full-scope delivery (style document + anchors -> UI asset system -> mature UI), follow `docs/pipeline.md`:
+When the task is a paid, full-scope delivery (style document + anchors -> UI asset system -> mature UI), follow `docs/pipeline.md` and the three core prompts in `prompts/`:
 
-- Distill inputs into a one-page style digest before generating anything.
-- Diverge with 3+ structurally different directions on the cheapest route; stop for human direction choice.
-- Lock the style into `output/style-kit/` (tokens + visual grammar + generation config) before mass production.
-- Route each asset type per `docs/model-routing.md`: cheap models for drafts, expensive models only for refining chosen work, code/SVG for exact shapes, image models for expressive surfaces.
-- Every UI page must pass the screenshot-compare-revise loop before it counts as done.
+- Distill inputs into a single `DESIGN.md` (tokens in frontmatter, prose rationale) before generating anything.
+- Diverge with 3 conceptually different directions built **code-first** (HTML/CSS/SVG, placeholder art); select by pairwise comparison, never absolute scores; stop for human direction choice.
+- Build the interface with code; generate art assets **just in time** when the interface needs them, per `docs/model-routing.md` tiers (FAST for drafts, PREMIUM only for refining chosen work).
+- Every page must pass the see-and-refine loop: screenshot, compare against DESIGN.md and anchors, fix only the 1-3 highest-impact problems per round, preserve successful areas.
+- Collect the final asset system from the actual UI at delivery time; do not pre-build asset libraries.
 - Record one line of actual API cost per delivery in the project log.

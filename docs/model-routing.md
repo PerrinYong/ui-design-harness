@@ -2,7 +2,19 @@
 
 按能力与价格选择模型的路由表。价格与能力核验日期：**2026-08-19**，行情变化时更新本表即可，管线文档不用改。
 
-## 图像生成/编辑
+## 三档路由（决策入口）
+
+Agent 选模型先定档，再查下方详表：
+
+| 档位 | 用于 | 图像模型示例 | LLM 示例 |
+|---|---|---|---|
+| **FAST** | 发散、草稿、批量探索、简单分析、低价值生成 | FLUX.2 [klein]、gpt-image-mini、Nano Banana Lite | Flash/mini 级 |
+| **BALANCED** | 日常主力生产 | FLUX.2 [pro]、Nano Banana 2 | 中档主力 |
+| **PREMIUM** | 艺术方向判断、最终精修、关键艺术资产、难题 | FLUX.2 [max]、gpt-image-2 high、Nano Banana Pro | Sol/Opus/Pro 级 |
+
+策略一句话：**Cheap breadth, expensive convergence** —— 廉价大量探索 → 比较收敛 → 昂贵深度精修。UI 结构类内容优先 code-first（成本为 token 级），根本不进图像档。
+
+## 图像生成/编辑（详表）
 
 | 用途 | 首选 | 价格 | 备选 | 备注 |
 |---|---|---|---|---|

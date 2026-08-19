@@ -34,10 +34,10 @@ workspace/
 |   |-- brief.md
 |   |-- style.md
 |   |-- anchors/        # 图片；README.md 可选地解释参考意图
-|   |-- work/           # 自由探索区；含 style-digest、方向草稿、候选比较
+|   |-- work/           # 自由探索区；方向草稿、候选比较
 |   `-- output/
-|       |-- style-kit/  # 收费交付时：tokens + 视觉语法 + 生成配置
-|       |-- assets/
+|       |-- DESIGN.md   # 收费交付时由 Agent 生成：tokens + 视觉理由（单文件）
+|       |-- assets/     # 交付时从实际 UI 反向归集
 |       `-- ui/
 `-- <project>/
     `-- ...
@@ -136,11 +136,11 @@ Human 反馈最好表达审美关系，而不是操作状态：
 
 当任务是完整的付费交付（风格文档 + 锚定图 → UI 系统素材 → 成熟 UI 界面）时，用这条 Prompt 让 Agent 走生产管线：
 
-> 在 `workspace/<project>` 中按 `docs/pipeline.md` 执行一次完整交付。
-> S0：蒸馏 `brief.md`、`style.md` 和锚定图为一页 style digest，列出需要我澄清的问题并一次问完。
-> S1：用最便宜的路线产出 3–4 个结构性不同的方向草稿，contact sheet 并置后停下等我选择。
-> 我选定方向后继续：S2 将风格锁定为 `output/style-kit/`（tokens + 视觉语法 + 生成配置）；S3 按 `docs/model-routing.md` 路由生产全部素材，草稿廉价、精修高质、选定后只做局部编辑；S4 用 tokens 与素材构建全部核心页面，每页必须通过「截图—与锚定图比较—修订」循环，覆盖关键状态与目标视口；S5 打包 `output/delivery/` 并附使用说明。
-> 全程遵守成本纪律，在 LOG 记录实际 API 成本。交付前对照 brief 核对范围，然后停下等我验收。
+> 在 `workspace/<project>` 中按 `docs/pipeline.md` 执行一次完整交付，遵循 `prompts/` 中的三个核心提示。
+> UNDERSTAND：读取 `brief.md`、`style.md` 和锚定图，生成单文件 `output/DESIGN.md`（frontmatter tokens + 散文式视觉理由），需要我澄清的问题一次问完。
+> DIVERGE：用 HTML/CSS/SVG（占位图形，不烧图像模型）构建 3 个概念上真正不同的方向草稿，截图并 contact sheet 并置，pairwise 比较后给出你的偏好与理由，停下等我选择。
+> 我选定后继续：BUILD 用代码构建全部核心页面，艺术素材按界面实际需要 just-in-time 生产（按 `docs/model-routing.md` 三档路由，先占位后生成）；SEE & REFINE 每页强制「截图—与 DESIGN.md 和锚定图比较—每轮只修 1–3 个最高影响问题」循环，覆盖关键状态与目标视口；DELIVER 从实际 UI 反向归集素材系统，打包 `output/delivery/` 并附使用说明。
+> 全程遵守成本纪律（cheap breadth, expensive convergence），在 LOG 记录实际 API 成本。交付前对照 brief 核对范围，然后停下等我验收。
 
 ### 不推荐的 Prompt
 

@@ -1,108 +1,119 @@
 # Production Pipeline
 
-Agent 执行「风格文档 + 锚定图 → UI 系统素材 → 成熟 UI 界面」交付任务时的操作手册。
-这是生产纪律，不是创作限制：阶段内部 Agent 完全自主；阶段之间的产物和质量门是收费交付的保证。
+Agent 执行「风格文档 + 锚定图 → UI 系统素材 → 成熟 UI 界面」交付任务的操作手册。
+
+核心不是流程自动化，而是一个视觉闭环：
 
 ```text
-S0 Intake -> S1 Direction -> S2 Style Kit -> S3 Assets -> S4 UI -> S5 Delivery
-              (人审门 1)                                              (人审门 2)
+UNDERSTAND -> DIVERGE -> BUILD -> SEE & REFINE -> DELIVER
+   (DESIGN.md)  (人审门)         (核心循环)        (人审门)
 ```
 
-## S0 — Intake（风格蒸馏）
+两条最高技术原则：
 
-读取 `brief.md`、`style.md`、`anchors/` 的全部原始内容。直接多模态阅读，不做有损转译。
+> **Generate UI with code. Generate art with image models.**
+> **Design by looking at the rendered result, not by reasoning about code.**
 
-产出 `work/style-digest.md`（一页以内）：
+## P1 — UNDERSTAND（风格蒸馏 → DESIGN.md）
 
-- 可执行视觉规则：色彩关系、构图、密度、形状、材质、层级、光影；
-- 明确禁则（含从用户反馈学到的）；
-- 每张锚定图：借鉴什么维度、禁止复制什么、与其他锚定图的冲突；
-- 未决问题（需要用户澄清的，一次问完）。
+多模态阅读 `brief.md`、`style.md`、`anchors/` 的全部原始内容，产出 **`output/DESIGN.md`**——整个交付唯一的设计中间表示（参照 Google Stitch 开源的 DESIGN.md 模式）：
 
-**门槛**：Digest 能指导一个没看过锚定图的设计师开工，才算完成。
+```markdown
+---
+colors:
+  vermilion: "#A83428"
+  paper: "#F4EFE5"
+radius:
+  medium: 12px
+# ……frontmatter 只放机器需要的 tokens
+---
 
-## S1 — Direction（廉价发散）
+# Visual Direction
 
-- 产出 **3–4 个结构性不同**的方向（构图/密度/材质/气质不同，不是换色）；
-- 每方向 1 张关键画面草稿，用最便宜的路线（草稿级图像模型 / 快速 HTML+截图）；
-- `python tools/images.py contact-sheet` 并置所有方向 → `work/directions/`；
-- 每方向 2–3 句：核心命题、与锚定图的关系、风险。
-
-**人审门 1**：用户选定主方向（可要求融合）。未选定不进入 S2。
-
-**成本纪律**：本阶段禁用高价模型；单方向草稿成本应 < $0.05。
-
-## S2 — Style Kit（风格锁定）
-
-基于选定方向 + Digest 产出 `output/style-kit/`：
-
-```text
-style-kit/
-|-- tokens.json        # 色彩/字体/间距/圆角/阴影/动效（CSS 变量可直接映射）
-|-- style-kit.md       # 视觉语法：如何组合出界面；正例与反例
-`-- generation.md      # 生成配置：style_id、各素材类型的模型路线与提示要点
+散文式视觉理由：氛围、构图语言、色彩关系、字体气质、
+密度与留白、材质语言、独特母题、明确禁则。
+每张锚定图借鉴什么、不复制什么。
 ```
-
-- 若使用 Recraft：创建 style_id（一次 $0.04，之后免费复用），记录在 `generation.md`；
-- 若使用 FLUX 多参考：记录参考图组合与权重要点；
-- tokens 必须真实可用：UI 代码直接引用，不做二次翻译。
-
-**门槛**：用 Style Kit（不看锚定图）能生成一张风格一致的新素材，才算锁定。
-
-## S3 — Assets（素材工厂）
-
-按 `generation.md` 的路由生产。**先规划一份简短清单**（页面反推需要什么素材），再按批次生产：
-
-| 类型 | 路线 |
-|---|---|
-| 语义图标/UI元素 | LLM 直接写 SVG（首选，几乎零成本） |
-| 装饰插画/品牌图形 | 矢量生成模型 + style_id |
-| 纹理/材质/场景 | 廉价模型草稿 → 高质模型精修 |
-| 含文字视觉 | 文字渲染专项模型 |
-| 透明背景 | 背景移除后处理（勿依赖生成期透明） |
-
-每批次循环：**草稿 ×N → contact sheet 比较 → 选择 → 精修 → 局部编辑收敛**。
 
 规则：
 
-- 同用途候选必须同视野比较（contact sheet），不凭记忆选图；
-- 选定后只做局部编辑（inpaint/Kontext 级），不整图重生成；
-- 被否决的候选留在 `work/`，一句话记录否决原因，重要禁则回写 digest；
-- 生成参数（模型、提示要点、参考）随重要素材记同名 `.md`（供复现与追加生产）；
-- 交付素材落 `output/assets/`，按用途组织（icons/ illustrations/ textures/ …）。
+- 一个文件，一页以内；不要 5000 token 设计报告，不要拆成多个 YAML/JSON；
+- 不过度形式化主观审美——tokens 进 frontmatter，气质用散文；
+- DESIGN.md 是内部状态，由 Agent 生成和维护，不要求用户书写；
+- 需要用户澄清的问题一次问完。
 
-## S4 — UI（界面工厂）
+**门槛**：DESIGN.md + 锚定图足以指导一个没读过 brief 的设计师开工。
 
-- 上下文 = `style-kit/tokens.json` + 已产素材 + digest。UI 代码直接引用 tokens 与素材文件；
-- 布局初稿用廉价模型；结构确认后用高阶模型精修视觉细节；
-- **每页强制视觉反馈循环**：
+## P2 — DIVERGE（Code-first 发散）
+
+产出 **3 个概念上真正不同**的方向（构图语言/密度/材质/气质不同，不是换色微调），例如「器物主导 editorial / 现代品牌化 restrained / 东方抽象 graphic」。
+
+**用代码发散，不用图像模型**：
+
+- 每个方向 = 一个静态 HTML/CSS/SVG 关键页面草稿（渐变、几何、占位图形代替艺术素材）；
+- 渲染 → `tools/capture-page.mjs` 截图 → contact sheet 并置；
+- 成本趋零、无限分辨率、草稿即最终媒介（DesignAsCode 路线）。
+
+**选择用 pairwise 比较，不用绝对打分**（VLM 绝对分数不稳定，相对偏好可靠——UI2Code^N）：
+
+- A vs B、B vs C、A vs C，维度：锚定图保真、审美质量、独特性、层级、产品适配；
+- 给出 winner 与两句理由。
+
+**人审门 1**：用户选定方向（可要求融合）。
+
+## P3 — BUILD（Code + Just-in-time 素材）
+
+以 winning direction + DESIGN.md + 锚定图构建真实前端。
+
+**媒介分工**：
+
+| Code-first（HTML/CSS/SVG） | ImageGen-only |
+|---|---|
+| 布局、卡片、按钮、导航、排版、边框、间距、表单、响应式结构 | Hero 艺术、插画、复杂纹理、材质视觉 |
+| 简单图标、几何装饰、图表、精确符号 | 摄影感图像、高表现力装饰、品牌母题 |
+
+**素材 Just-in-time 生产**——不预建素材库：
+
+- 界面需要某个素材时才生成（先占位构图，确认位置与尺寸后再出图）；
+- 生产循环：廉价草稿 ×N → contact sheet → 选择 → 高质精修 → 局部编辑收敛；
+- 模型选择按 `docs/model-routing.md` 三档路由；风格一致性用 style_id / 多参考（配置记在 DESIGN.md 附注或素材同名 .md）。
+
+## P4 — SEE & REFINE（视觉自检循环，质量的真正来源）
+
+每个页面强制循环：
 
 ```text
-写代码 -> 运行 -> node tools/capture-page.mjs 截图（目标视口）
-       -> 与锚定图 / style-kit 并置比较 -> 多模态自评 -> 局部修改 -> 再截图
+code -> run -> capture-page.mjs 截图（目标视口）
+     -> 与 DESIGN.md + 锚定图并置比较
+     -> critic：只报告当前最高影响的 1-3 个问题
+     -> 局部修改（保护已成立区域） -> 再截图
 ```
 
-- 自评维度：风格保真、构图、视觉层级、密度、色彩关系、完成度（六项，逐项一句话）；
-- 覆盖：核心流程页面、正常/空/加载/错误状态、目标视口（至少 mobile + desktop）、代表性真实内容；
-- 页面代码与截图落 `output/ui/`。
+规则：
 
-**门槛**：未经「截图-比较-修订」循环的页面不算完成。
+- Critic 每轮只出 1–3 个问题，禁止 28 条大审查（避免修改风暴破坏已正确部分）；
+- 不信任设计说明文字，只信任实际截图（Design Theater 结论：>25% 的文字理由与实际 UI 不符）;
+- 局部编辑优先：改目标 DOM 子树/CSS/单个素材，不重写整页；方向本身错误才回 P2；
+- 循环直到：核心流程可用、正常/空/加载/错误状态覆盖、目标视口（至少 mobile+desktop）通过、与锚定图气质一致。
 
-## S5 — Delivery（交付打包）
+## P5 — DELIVER（归集与打包）
 
-`output/delivery/` 打包：
+界面完成后**反向归集**素材系统（此时才知道真正需要什么）：
 
-- `style-kit/`（tokens + 说明）；
-- `assets/`（SVG/PNG/WebP，含透明版与 2x）；
-- `ui/`（可运行代码 + 各视口截图）;
-- `README.md`：如何使用 tokens、素材命名、如何追加生产同风格素材（含 style_id/参考配置）。
+```text
+output/delivery/
+|-- DESIGN.md          # 最终版设计系统（tokens + 视觉理由）
+|-- assets/            # 从实际 UI 归集：SVG/PNG/WebP，含透明版
+|-- ui/                # 可运行代码 + 各视口截图
+`-- README.md          # tokens 用法、素材命名、如何追加生产同风格素材
+```
 
-**人审门 2**：交付前对照 brief 核对范围；运行 UI 做最后视觉走查。
+**人审门 2**：对照 brief 核对范围；运行 UI 走查；LOG 记一行实际 API 成本。
 
-## 成本纪律（全程）
+## 成本纪律
 
-1. 探索永远用便宜路线；高价模型只用于已选定内容的精修；
-2. 图标与精确图形永远优先代码/SVG，不烧图像模型；
-3. 局部编辑优先于重生成；重生成优先于换方向；
-4. 批量任务用 Batch API 或自托管；
-5. 每单交付后在 LOG 里记一行实际 API 成本，供定价校准。
+1. **Cheap breadth, expensive convergence**：发散用代码与 FAST 档；PREMIUM 档只用于选定内容的精修与关键判断；
+2. 图标与精确图形永远走代码/SVG，不烧图像模型；
+3. 素材 JIT 生产，不预生成猜测性素材库（避免 80% 浪费）；
+4. 局部编辑 > 重生成 > 换方向；
+5. 关键 KPI 是 **Cost per Accepted Frontend**，不是单次生成成本——$0.01 的垃圾结果生成 30 次不如 $0.10 一次成功。
