@@ -18,6 +18,9 @@ Programmatic entry points for service-driven deliveries (Mode B in `docs/executi
 # materialize a workspace from job inputs
 python tools\deliver.py init --project my-proj --prompt "..." --style-text "..." --anchor ref1.png
 
+# production frontend: activates the stricter scope/build/test/QA/asset-system gate
+python tools\deliver.py init --project my-app --profile production-app --prompt "..." --style-text "..." --anchor ref1.png
+
 # print the standard driving prompt (start = UNDERSTAND+DIVERGE; continue = BUILD..DELIVER)
 python tools\deliver.py prompt --project my-proj
 python tools\deliver.py prompt --project my-proj --phase continue --direction "B, merge C's materials"
@@ -32,6 +35,19 @@ python tools\deliver.py collect --project my-proj
 # contract tests
 python -m unittest discover -s tests -v
 ```
+
+## `verify-ui.mjs`
+
+For `production-app`, run the real build and tests, serve the built frontend, then capture and audit every screen declared in `delivery-spec.json`:
+
+```powershell
+node tools\verify-ui.mjs http://127.0.0.1:4173/ `
+  workspace\my-app\output\delivery\delivery-spec.json `
+  workspace\my-app\output\delivery\ui\qa-report.json `
+  --build passed --tests passed --flow core-task
+```
+
+The report checks browser/network errors, overflow, landmarks and undersized interactive targets. `deliver.py collect` refuses a production delivery whose build, tests or browser report did not pass.
 
 ## `images.py`
 

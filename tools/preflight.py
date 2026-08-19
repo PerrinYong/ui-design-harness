@@ -98,7 +98,7 @@ def main() -> int:
 
     # Workspace template integrity
     template = REPO_ROOT / "workspace" / "_template"
-    required = ["brief.md", "style.md", "anchors", "work", "output"]
+    required = ["brief.md", "style.md", "delivery-spec.json", "anchors", "work", "output"]
     missing = [name for name in required if not (template / name).exists()]
     check(
         "workspace template",
@@ -108,7 +108,7 @@ def main() -> int:
     )
 
     # Core docs
-    docs = ["docs/pipeline.md", "docs/model-routing.md", "AGENTS.md"]
+    docs = ["docs/pipeline.md", "docs/delivery-standard.md", "docs/model-routing.md", "AGENTS.md"]
     missing_docs = [d for d in docs if not (REPO_ROOT / d).is_file()]
     check(
         "core docs",

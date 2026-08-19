@@ -38,6 +38,8 @@ TEMPLATE = WORKSPACE_ROOT / "_template"
 ANCHOR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
 PAGE_EXTENSIONS = {".html", ".htm"}
 SCREENSHOT_EXTENSIONS = {".png", ".webp", ".jpg", ".jpeg"}
+DELIVERY_PROFILES = {"ui-canvas", "production-app"}
+PRODUCTION_STATES = {"normal", "loading", "empty", "error"}
 PROJECT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 WINDOWS_RESERVED_NAMES = {
     "CON", "PRN", "AUX", "NUL",
@@ -75,10 +77,13 @@ def init_job(
     style_text: str | None = None,
     style_file: Path | None = None,
     anchors: list[Path] | None = None,
+    profile: str = "ui-canvas",
 ) -> dict:
     """Materialize a workspace from the template with the job inputs."""
     if not prompt.strip():
         raise JobError("Prompt must not be empty.")
+    if profile not in DELIVERY_PROFILES:
+        raise JobError(f"Unknown delivery profile: {profile!r}")
     workspace = _workspace(project)
     if workspace.exists():
         raise JobError(f"Workspace already exists: {workspace}")
@@ -129,8 +134,9 @@ def init_job(
         copied.append(str(target.relative_to(workspace)).replace("\\", "/"))
 
     job = {
-        "schema": 1,
+        "schema": 2,
         "project": project,
+        "profile": profile,
         "created_at": _now(),
         "prompt": prompt.strip(),
         "style_provided": bool(style_text and style_text.strip()),
@@ -139,10 +145,26 @@ def init_job(
     (workspace / ".job.json").write_text(
         json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    delivery_spec = {
+        "schema": 1,
+        "profile": profile,
+        "screens": [],
+        "flows": [],
+        "viewports": [
+            {"name": "mobile", "width": 390, "height": 844},
+            {"name": "desktop", "width": 1440, "height": 1000},
+        ],
+        "required_states": sorted(PRODUCTION_STATES) if profile == "production-app" else ["normal"],
+        "asset_groups": [],
+    }
+    (workspace / "delivery-spec.json").write_text(
+        json.dumps(delivery_spec, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
     return {
         "workspace": str(workspace.relative_to(REPO_ROOT)).replace("\\", "/"),
         "anchors": copied,
+        "profile": profile,
         "next": f"python tools/deliver.py prompt --project {project}",
     }
 
@@ -151,16 +173,18 @@ def init_job(
 
 START_PROMPT = """\
 在 `workspace/{project}` 中按 `docs/pipeline.md` 执行一次完整交付，遵循 `prompts/` 中的三个核心提示。
+交付等级：`{profile}`。UNDERSTAND 的第一步是完成 `delivery-spec.json`：锁定全部 screens、routes、关键 flows、真实 states、viewports 和实际需要的 asset groups；不得用聊天中的模糊表述替代范围锁。
 UNDERSTAND：读取 `brief.md`、`style.md` 和锚定图，生成单文件 `output/DESIGN.md`（frontmatter tokens + 散文式视觉理由），需要澄清的问题一次问完。
 DIVERGE：用 HTML/CSS/SVG（占位图形，不烧图像模型）构建 3 个概念上真正不同的方向草稿，截图并 contact sheet 并置，pairwise 比较后给出你的偏好与理由，然后停下等待方向选择。
 """
 
 CONTINUE_PROMPT = """\
-在 `workspace/{project}` 中继续交付。方向决定：{direction}
+在 `workspace/{project}` 中继续 `{profile}` 交付。方向决定：{direction}
 BUILD：按选定方向用代码构建全部核心页面，艺术素材按界面实际需要 just-in-time 生产（按 `docs/model-routing.md` 三档路由，先占位后生成）。
 SEE & REFINE：每页强制「截图—与 DESIGN.md 和锚定图比较—每轮只修 1–3 个最高影响问题」循环，覆盖关键状态与目标视口（至少 mobile + desktop）。
 DELIVER：从实际 UI 反向归集素材系统，打包 `output/delivery/`（DESIGN.md、ui/ 含各视口截图、assets/、README.md），
 然后运行 `python tools/deliver.py collect --project {project}` 生成 manifest 并确认 complete=true。
+若等级是 production-app，还必须提供可构建源码、package scripts、自动化测试、逐屏截图、资产分组说明和 `ui/qa-report.json`；只做一个静态 HTML 或交互样稿不算完成。
 全程遵守成本纪律（cheap breadth, expensive convergence），在 LOG 记录实际 API 成本，完成后停下等待验收。
 """
 
@@ -169,11 +193,16 @@ def build_prompt(project: str, phase: str = "start", direction: str | None = Non
     workspace = _workspace(project)
     if not workspace.is_dir():
         raise JobError(f"Workspace not found: {workspace}. Run init first.")
+    job_file = workspace / ".job.json"
+    job = json.loads(job_file.read_text(encoding="utf-8")) if job_file.is_file() else {}
+    profile = job.get("profile", "ui-canvas")
     if phase == "start":
-        return START_PROMPT.format(project=project)
+        return START_PROMPT.format(project=project, profile=profile)
     if phase == "continue":
         return CONTINUE_PROMPT.format(
-            project=project, direction=(direction or "沿用上一轮人工选定的方向").strip()
+            project=project,
+            profile=profile,
+            direction=(direction or "沿用上一轮人工选定的方向").strip(),
         )
     raise JobError(f"Unknown phase: {phase!r} (use start | continue)")
 
@@ -241,6 +270,112 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _read_json(path: Path, label: str, errors: list[str]) -> dict:
+    if not path.is_file():
+        errors.append(label)
+        return {}
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        errors.append(f"valid {label}")
+        return {}
+    if not isinstance(value, dict):
+        errors.append(f"object-shaped {label}")
+        return {}
+    return value
+
+
+def _validate_production_delivery(delivery: Path, spec: dict, errors: list[str]) -> dict:
+    """Validate evidence that distinguishes a production app from a visual prototype."""
+    screens = spec.get("screens", [])
+    flows = spec.get("flows", [])
+    viewports = spec.get("viewports", [])
+    states = set(spec.get("required_states", []))
+    asset_groups = spec.get("asset_groups", [])
+
+    if spec.get("profile") != "production-app":
+        errors.append("delivery-spec.json profile=production-app")
+    if not isinstance(screens, list) or len(screens) < 3:
+        errors.append("delivery-spec.json screens (at least three)")
+        screens = []
+    if not isinstance(flows, list) or not flows:
+        errors.append("delivery-spec.json flows (at least one end-to-end flow)")
+    if not isinstance(viewports, list) or len(viewports) < 2:
+        errors.append("delivery-spec.json viewports (mobile and desktop)")
+    if not PRODUCTION_STATES.issubset(states):
+        errors.append("delivery-spec.json required_states (normal/loading/empty/error)")
+    if not isinstance(asset_groups, list) or len(set(asset_groups)) < 3:
+        errors.append("delivery-spec.json asset_groups (at least three real groups)")
+        asset_groups = []
+
+    screen_ids: list[str] = []
+    for screen in screens:
+        if not isinstance(screen, dict) or not screen.get("id") or not screen.get("route"):
+            errors.append("every screen needs id and route")
+            continue
+        screen_id = str(screen["id"])
+        screen_ids.append(screen_id)
+        captures = screen.get("captures", [])
+        if not isinstance(captures, list) or not captures:
+            errors.append(f"screen {screen_id} captures")
+            continue
+        for capture in captures:
+            target = delivery / str(capture)
+            if not target.is_file():
+                errors.append(f"capture {capture}")
+
+    assets_readme = delivery / "assets" / "README.md"
+    if not assets_readme.is_file():
+        errors.append("assets/README.md")
+    for group in sorted(set(str(item) for item in asset_groups)):
+        group_dir = delivery / "assets" / group
+        if not group_dir.is_dir() or not any(path.is_file() for path in group_dir.rglob("*")):
+            errors.append(f"assets/{group}/ (non-empty)")
+
+    ui = delivery / "ui"
+    package = _read_json(ui / "package.json", "ui/package.json", errors)
+    scripts = package.get("scripts", {}) if package else {}
+    for script in ("build", "test"):
+        if not isinstance(scripts, dict) or not scripts.get(script):
+            errors.append(f"ui/package.json scripts.{script}")
+    source_dir = ui / "src"
+    if not source_dir.is_dir() or not any(path.is_file() for path in source_dir.rglob("*")):
+        errors.append("ui/src/ production source")
+    tests_dir = ui / "tests"
+    if not tests_dir.is_dir() or not any(path.is_file() for path in tests_dir.rglob("*")):
+        errors.append("ui/tests/ automated tests")
+
+    qa = _read_json(ui / "qa-report.json", "ui/qa-report.json", errors)
+    checks = qa.get("checks", {}) if qa else {}
+    if qa and qa.get("profile") != "production-app":
+        errors.append("ui/qa-report.json profile=production-app")
+    for check in ("build", "tests", "browser"):
+        if not isinstance(checks, dict) or checks.get(check) != "passed":
+            errors.append(f"ui/qa-report.json checks.{check}=passed")
+    if qa and qa.get("errors"):
+        errors.append("ui/qa-report.json errors must be empty")
+    tested_screens = set(qa.get("screens", [])) if qa else set()
+    missing_screens = sorted(set(screen_ids) - tested_screens)
+    if missing_screens:
+        errors.append("qa missing screens: " + ", ".join(missing_screens))
+    flow_ids = {
+        str(flow.get("id"))
+        for flow in flows
+        if isinstance(flow, dict) and flow.get("id")
+    } if isinstance(flows, list) else set()
+    tested_flows = set(str(item) for item in qa.get("flows", [])) if qa else set()
+    missing_flows = sorted(flow_ids - tested_flows)
+    if missing_flows:
+        errors.append("qa missing flows: " + ", ".join(missing_flows))
+
+    return {
+        "screens": screen_ids,
+        "flows": len(flows) if isinstance(flows, list) else 0,
+        "asset_groups": sorted(set(str(item) for item in asset_groups)),
+        "qa": qa,
+    }
+
+
 def collect_delivery(project: str) -> dict:
     """Validate output/delivery and write manifest.json. Returns the manifest."""
     workspace = _workspace(project)
@@ -248,6 +383,8 @@ def collect_delivery(project: str) -> dict:
     if not delivery.is_dir():
         raise JobError(f"Delivery directory not found: {delivery}")
 
+    job = _read_json(workspace / ".job.json", ".job.json", [])
+    profile = job.get("profile", "ui-canvas")
     files: list[dict] = []
     pages: list[str] = []
     screenshots: list[str] = []
@@ -286,9 +423,15 @@ def collect_delivery(project: str) -> dict:
     if invalid_screenshots:
         missing.append("valid screenshots: " + ", ".join(invalid_screenshots))
 
+    quality_gate: dict = {"profile": profile}
+    if profile == "production-app":
+        spec = _read_json(delivery / "delivery-spec.json", "delivery-spec.json", missing)
+        quality_gate.update(_validate_production_delivery(delivery, spec, missing))
+
     manifest = {
         "schema": 1,
         "project": project,
+        "profile": profile,
         "generated_at": _now(),
         "complete": not missing,
         "missing": missing,
@@ -297,6 +440,7 @@ def collect_delivery(project: str) -> dict:
         "screenshots": screenshots,
         "invalid_screenshots": invalid_screenshots,
         "assets": assets,
+        "quality_gate": quality_gate,
         "files": files,
     }
     (delivery / "manifest.json").write_text(
@@ -341,6 +485,12 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--style-file", type=Path)
     p_init.add_argument("--style-text")
     p_init.add_argument("--anchor", action="append", type=Path, default=[])
+    p_init.add_argument(
+        "--profile",
+        choices=sorted(DELIVERY_PROFILES),
+        default="ui-canvas",
+        help="ui-canvas for design prototypes; production-app for shippable application frontends.",
+    )
 
     p_prompt = sub.add_parser("prompt", help="Print the standard driving prompt.")
     p_prompt.add_argument("--project", required=True)
@@ -372,6 +522,7 @@ def main(argv: list[str] | None = None) -> int:
                 style_text=args.style_text,
                 style_file=args.style_file,
                 anchors=args.anchor,
+                profile=args.profile,
             )
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.command == "prompt":

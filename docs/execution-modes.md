@@ -45,6 +45,8 @@ output/delivery/
 
 选择 HTML/CSS 作为 Canvas 载体的原因：DOM 天然是「元素 + 组织布局 + 样式」的结构化表达，可渲染、可检查、可局部编辑、可导出截图，且与 DesignAsCode 研究路线一致。未来如需 Figma 文件，可在此契约上增加导出适配器，而不改变核心。
 
+HTML/CSS UI Canvas 不自动等于生产 App。用户要求“可上线 App 前端”时必须选择 `production-app` profile，执行 [交付标准](delivery-standard.md) 中的源码、路由、状态、构建、测试、浏览器 QA 与资产系统门槛。
+
 `manifest.json` 使交付可被程序消费（独立站渲染预览、打包下载、计费核对）：
 
 ```json
@@ -82,7 +84,7 @@ output/delivery/
 ```text
 用户在独立站输入 prompt + 风格描述 + 锚定图
         ↓
-[1] deliver.py init      —— 物化 workspace（写入 brief/style/anchors + .job.json）
+[1] deliver.py init      —— 物化 workspace（写入 brief/style/anchors + .job.json），明确 ui-canvas 或 production-app
         ↓
 [2] deliver.py prompt    —— 输出该 job 的标准驱动提示
         ↓

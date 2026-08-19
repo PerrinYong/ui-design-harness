@@ -5,6 +5,7 @@ Compare the rendered frontend (screenshots, not code) against:
 1. the design intent in the brief
 2. `DESIGN.md`
 3. the anchor images
+4. `delivery-spec.json` — including every screen, route, flow, state and viewport
 
 Evaluate **relatively** — is this closer to or further from the anchors and intent than the previous round? Never assign arbitrary absolute scores.
 
@@ -23,3 +24,5 @@ Report only the **1–3 highest-impact problems** this round. For each: what is 
 Do not trust design rationale text — only what is visible in the rendered result.
 
 Prefer local corrections. Do not recommend rewriting the entire design unless the core direction is wrong. Say "good" when remaining issues are below the threshold worth another round.
+
+For `production-app`, never conclude from the home screen alone. A final verdict requires direct-route captures for every declared screen, flow completion evidence, normal/loading/empty/error coverage, build and test results, browser error checks, and evidence that the asset groups are reusable rather than one flattened hero image.

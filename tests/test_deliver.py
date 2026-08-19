@@ -58,6 +58,11 @@ class DeliveryInterfaceTests(unittest.TestCase):
         workspace = self.workspace_root / "launch-page"
         job = json.loads((workspace / ".job.json").read_text(encoding="utf-8"))
         self.assertEqual(job["anchors"], ["anchors/01-reference.png"])
+        self.assertEqual(job["profile"], "ui-canvas")
+        self.assertEqual(
+            json.loads((workspace / "delivery-spec.json").read_text(encoding="utf-8"))["profile"],
+            "ui-canvas",
+        )
         self.assertIn("launch-page", deliver.build_prompt("launch-page"))
         self.assertIn(
             "Chosen direction",
@@ -143,6 +148,83 @@ class DeliveryInterfaceTests(unittest.TestCase):
         self.assertIn("runtime-test", kwargs["input"])
         self.assertTrue(kwargs["text"])
         self.assertTrue(kwargs["env"]["UI_DESIGN_PROMPT_FILE"].endswith(".prompt-start.txt"))
+
+    def test_production_app_gate_rejects_visual_prototype(self) -> None:
+        deliver.init_job("prototype", "Build an app.", profile="production-app")
+        workspace = self.workspace_root / "prototype"
+        delivery = workspace / "output" / "delivery"
+        (delivery / "ui").mkdir(parents=True)
+        (delivery / "assets").mkdir()
+        (delivery / "DESIGN.md").write_text("# Design\n", encoding="utf-8")
+        (delivery / "README.md").write_text("# Delivery\n", encoding="utf-8")
+        (delivery / "ui" / "index.html").write_text("<!doctype html>", encoding="utf-8")
+        Image.new("RGB", (390, 844), "white").save(delivery / "ui" / "home-mobile.png")
+        Image.new("RGB", (1440, 1000), "white").save(delivery / "ui" / "home-desktop.png")
+        (delivery / "delivery-spec.json").write_text(
+            (workspace / "delivery-spec.json").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+
+        manifest = deliver.collect_delivery("prototype")
+        self.assertFalse(manifest["complete"])
+        self.assertEqual(manifest["profile"], "production-app")
+        self.assertTrue(any("screens" in item for item in manifest["missing"]))
+        self.assertIn("ui/package.json", manifest["missing"])
+        self.assertIn("assets/README.md", manifest["missing"])
+
+    def test_production_app_gate_accepts_complete_evidence(self) -> None:
+        deliver.init_job("production", "Build an app.", profile="production-app")
+        workspace = self.workspace_root / "production"
+        delivery = workspace / "output" / "delivery"
+        ui = delivery / "ui"
+        assets = delivery / "assets"
+        (ui / "src").mkdir(parents=True)
+        (ui / "tests").mkdir()
+        (ui / "screenshots").mkdir()
+        for group in ("brand", "icons", "art"):
+            (assets / group).mkdir(parents=True)
+            (assets / group / "sample.svg").write_text("<svg/>", encoding="utf-8")
+        (assets / "README.md").write_text("# Asset consumers\n", encoding="utf-8")
+        (delivery / "DESIGN.md").write_text("# Design\n", encoding="utf-8")
+        (delivery / "README.md").write_text("# Delivery\n", encoding="utf-8")
+        screens = []
+        for screen_id in ("home", "flow", "records"):
+            capture = f"ui/screenshots/{screen_id}-mobile.png"
+            Image.new("RGB", (390, 844), "white").save(delivery / capture)
+            screens.append({"id": screen_id, "route": f"/#{screen_id}", "captures": [capture]})
+        spec = {
+            "schema": 1,
+            "profile": "production-app",
+            "screens": screens,
+            "flows": [{"id": "core", "steps": ["home", "flow", "records"]}],
+            "viewports": [
+                {"name": "mobile", "width": 390, "height": 844},
+                {"name": "desktop", "width": 1440, "height": 1000},
+            ],
+            "required_states": ["normal", "loading", "empty", "error"],
+            "asset_groups": ["brand", "icons", "art"],
+        }
+        (delivery / "delivery-spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        (ui / "index.html").write_text("<!doctype html>", encoding="utf-8")
+        (ui / "package.json").write_text(
+            json.dumps({"scripts": {"build": "build", "test": "test"}}), encoding="utf-8"
+        )
+        (ui / "src" / "main.js").write_text("export {};", encoding="utf-8")
+        (ui / "tests" / "app.test.js").write_text("// test", encoding="utf-8")
+        (ui / "qa-report.json").write_text(
+            json.dumps({
+                "profile": "production-app",
+                "checks": {"build": "passed", "tests": "passed", "browser": "passed"},
+                "screens": ["home", "flow", "records"],
+                "flows": ["core"],
+                "errors": [],
+            }),
+            encoding="utf-8",
+        )
+
+        manifest = deliver.collect_delivery("production")
+        self.assertTrue(manifest["complete"], manifest["missing"])
+        self.assertEqual(manifest["quality_gate"]["flows"], 1)
+        self.assertEqual(manifest["quality_gate"]["asset_groups"], ["art", "brand", "icons"])
 
 
 if __name__ == "__main__":

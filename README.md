@@ -10,6 +10,8 @@ Context + Tools + Workspace （+ 收费交付时的生产管线）
 
 日常创作完全自由；当任务是**收费的完整交付**时，Agent 按 [生产管线](docs/pipeline.md) 执行，以最少成本达到最佳审美质量。商业化定位与路线见 [产品蓝图](docs/product-blueprint.md)，模型选择见 [模型路由](docs/model-routing.md)。
 
+交付必须先选择等级：`ui-canvas` 是设计原型；`production-app` 才是带真实源码、路由、状态、构建、测试、浏览器 QA 和可复用素材系统的生产前端。详细门槛见 [交付标准](docs/delivery-standard.md)。
+
 ## 两种执行方式
 
 详见 [执行方式](docs/execution-modes.md)。两者共享同一 workspace 契约、pipeline 与交付契约（UI Canvas：HTML/CSS 元素树 + 截图 + 素材 + manifest.json）：

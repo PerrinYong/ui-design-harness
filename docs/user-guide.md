@@ -36,7 +36,7 @@ python tools\preflight.py
 Copy-Item -Recurse workspace\_template workspace\my-project
 ```
 
-需要填写的只有两个文档和一个图片目录。
+需要填写两个创作文档、一个交付范围文件和一个图片目录。
 
 ### 2.1 `brief.md` — 说清楚做什么
 
@@ -49,6 +49,8 @@ Copy-Item -Recurse workspace\_template workspace\my-project
 | Constraints | （空） | "必须用品牌绿 #1B4332；目标微信小程序，避免重前端依赖" |
 
 **Constraints 只写真实存在的限制**。没有就留空——虚构的约束会压缩 Agent 的创作空间。
+
+同时在 Brief 中明确 Delivery Level：方向稿、设计原型选择 `ui-canvas`；用户要求可上线、小程序/App 前端或生产代码时选择 `production-app`。后者必须填写 `delivery-spec.json` 的 screens、routes、flows、states、viewports 与 asset groups，不能用“完整 UI”替代范围锁。两种等级的完成门见 [交付标准](delivery-standard.md)。
 
 ### 2.2 `style.md` — 说清楚什么感觉
 

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "profile": "ui-canvas",
+  "screens": [],
+  "flows": [],
+  "viewports": [
+    { "name": "mobile", "width": 390, "height": 844 },
+    { "name": "desktop", "width": 1440, "height": 1000 }
+  ],
+  "required_states": ["normal"],
+  "asset_groups": []
+}

@@ -5,14 +5,23 @@ Agent 执行「风格文档 + 锚定图 → UI 系统素材 → 成熟 UI 界面
 核心不是流程自动化，而是一个视觉闭环：
 
 ```text
-UNDERSTAND -> DIVERGE -> BUILD -> SEE & REFINE -> DELIVER
-   (DESIGN.md)  (人审门)         (核心循环)        (人审门)
+SCOPE LOCK -> UNDERSTAND -> DIVERGE -> BUILD -> SEE & REFINE -> DELIVER
+(交付等级)   (DESIGN.md)  (人审门)         (核心循环)        (人审门)
 ```
 
 两条最高技术原则：
 
 > **Generate UI with code. Generate art with image models.**
 > **Design by looking at the rendered result, not by reasoning about code.**
+
+## P0 — SCOPE LOCK（先定义“交付”是什么意思）
+
+开始视觉探索前必须填写 `delivery-spec.json`，并在 `brief.md` 明确交付等级：
+
+- `ui-canvas`：用于方向验证、设计原型、可交互视觉样稿；允许轻量 HTML/CSS/JS；
+- `production-app`：可构建、可测试、可接入真实后端和发布流水线的前端，不允许用单个静态 HTML 冒充。
+
+两者都要列出 screens、routes、viewports；`production-app` 还必须锁定端到端 flows、normal/loading/empty/error 状态与实际需要的 asset groups。若这些信息不完整，Agent 一次性澄清后停止，不得自行缩小范围。
 
 ## P1 — UNDERSTAND（风格蒸馏 → DESIGN.md）
 
@@ -65,6 +74,8 @@ radius:
 
 以 winning direction + DESIGN.md + 锚定图构建真实前端。
 
+若交付等级为 `production-app`，从此阶段开始使用目标技术栈的真实项目结构；必须有 `package.json`、`src/`、build/test scripts、路由、组件边界和 tests。HTML 效果稿只能作为 DIVERGE 产物，不能继续包装成生产交付。
+
 **媒介分工**：
 
 | Code-first（HTML/CSS/SVG） | ImageGen-only |
@@ -77,6 +88,8 @@ radius:
 - 界面需要某个素材时才生成（先占位构图，确认位置与尺寸后再出图）；
 - 生产循环：廉价草稿 ×N → contact sheet → 选择 → 高质精修 → 局部编辑收敛；
 - 模型选择按 `docs/model-routing.md` 三档路由；风格一致性用 style_id / 多参考（配置记在 DESIGN.md 附注或素材同名 .md）。
+
+JIT 不等于“只交付页面里偶然出现的几张图”。生产 App 必须把实际成立的视觉语言拆成可复用资产组，并证明消费者：至少包括项目真正需要的 brand、icons、art、ornaments、textures、motion 中三组；每组放在 `assets/<group>/`，由 `assets/README.md` 说明用途、变体、来源和被哪些组件使用。禁止为了凑数量生成无消费者的素材。
 
 ## P4 — SEE & REFINE（视觉自检循环，质量的真正来源）
 
@@ -95,6 +108,7 @@ code -> run -> capture-page.mjs 截图（目标视口）
 - 不信任设计说明文字，只信任实际截图（Design Theater 结论：>25% 的文字理由与实际 UI 不符）;
 - 局部编辑优先：改目标 DOM 子树/CSS/单个素材，不重写整页；方向本身错误才回 P2；
 - 循环直到：核心流程可用、正常/空/加载/错误状态覆盖、目标视口（至少 mobile+desktop）通过、与锚定图气质一致。
+- `production-app` 的每个 delivery-spec screen 都必须有真实路由和 capture；浏览器 QA 必须报告 console/page/network errors、横向溢出、关键触控尺寸和页面可达性。只看首页不能代表整套 App 通过。
 
 ## P5 — DELIVER（归集与打包）
 
@@ -103,13 +117,16 @@ code -> run -> capture-page.mjs 截图（目标视口）
 ```text
 output/delivery/
 |-- DESIGN.md          # 最终版设计系统（tokens + 视觉理由）
-|-- assets/            # 从实际 UI 归集：SVG/PNG/WebP，含透明版
-|-- ui/                # 可运行代码（UI Canvas）+ 各视口截图
+|-- delivery-spec.json # 锁定的交付等级、screens、flows、states、viewports
+|-- assets/            # 分组后的真实可复用素材 + assets/README.md
+|-- ui/                # 可运行代码 + 截图；production-app 含 package/src/tests/qa-report
 |-- README.md          # tokens 用法、素材命名、如何追加生产同风格素材
 `-- manifest.json      # 机器可读清单（deliver.py collect 生成）
 ```
 
 打包后运行 `python tools/deliver.py collect --project <name>`，确认 `complete: true`（这是交付完整性的机器门）。
+
+`production-app` 的 collect 门会拒绝：少于 3 个 screen、没有 end-to-end flow、缺少四类状态、少于 3 个真实资产组、没有 build/test scripts、没有源码/测试、QA 未通过或任一 screen 缺少声明的截图。
 
 **人审门 2**：对照 brief 核对范围；运行 UI 走查；LOG 记一行实际 API 成本。
 

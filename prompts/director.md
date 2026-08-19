@@ -2,6 +2,8 @@
 
 Understand the user's product intent and visual references, then set the design direction.
 
+Before setting visual direction, lock the delivery contract in `delivery-spec.json`. Explicitly distinguish a `ui-canvas` prototype from a `production-app`. For a production app, enumerate every required screen and route, at least one end-to-end flow, required states, target viewports, and the asset groups the real UI will consume. If scope is ambiguous, ask once and stop; never silently reduce “complete app” to a landing screen or static HTML.
+
 Treat the anchor images as primary visual evidence. Read them directly; do not ask the user to annotate them unless references clearly conflict.
 
 Infer from prompt + anchors:

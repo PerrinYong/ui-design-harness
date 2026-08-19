@@ -12,6 +12,14 @@
 
 <!-- 需要创造哪些 UI 素材、界面、原型或可运行产品；怎样算成功。 -->
 
+## Delivery Level
+
+<!-- 明确选择：ui-canvas（设计原型）或 production-app（可构建、可测试、可上线集成的前端）。不可用“完整 UI”代替等级选择。 -->
+
+## Screens, Flows and States
+
+<!-- 列出必须交付的屏幕/路由、端到端流程，以及 normal/loading/empty/error/success 等真实状态；并同步填写 delivery-spec.json。 -->
+
 ## Platform
 
 <!-- Web、移动端、小程序、Figma 或其他目标。 -->
