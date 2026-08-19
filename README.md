@@ -1,14 +1,14 @@
 # UI Design Harness
 
-一个极简的 Agent-first UI Creative Workspace。
+一个 Agent-first 的 UI 设计生产引擎：从**美术风格类型与基调文档 + 锚定图**出发，产出**完整的 UI 系统素材**和**成熟的 UI 界面**。
 
-它不管理 Agent，不编码固定设计流程，也不把审美转换成 Schema。它只为 Codex、Claude、ChatGPT 等多模态 Agent 提供：
+它保持极简内核——不管理 Agent、不把审美转换成 Schema——只为 Codex、Claude、ChatGPT 等多模态 Agent 提供：
 
 ```text
-Context + Tools + Workspace
+Context + Tools + Workspace （+ 收费交付时的生产管线）
 ```
 
-目标是让 Agent 以产品 Brief、美术风格文档和锚定图为起点，自由研究、想象、生成、编辑、编程、观察和迭代，最终得到完整的 UI 素材与成熟界面。
+日常创作完全自由；当任务是**收费的完整交付**时，Agent 按 [生产管线](docs/pipeline.md) 执行，以最少成本达到最佳审美质量。商业化定位与路线见 [产品蓝图](docs/product-blueprint.md)，模型选择见 [模型路由](docs/model-routing.md)。
 
 ## 核心模型
 
@@ -34,8 +34,9 @@ workspace/
 |   |-- brief.md
 |   |-- style.md
 |   |-- anchors/        # 图片；README.md 可选地解释参考意图
-|   |-- work/
+|   |-- work/           # 自由探索区；含 style-digest、方向草稿、候选比较
 |   `-- output/
+|       |-- style-kit/  # 收费交付时：tokens + 视觉语法 + 生成配置
 |       |-- assets/
 |       `-- ui/
 `-- <project>/
@@ -130,6 +131,16 @@ Human 反馈最好表达审美关系，而不是操作状态：
 > 最终以可运行 UI、实际截图和可使用资产证明完成；不要用分析文档代替作品。完成后总结你选择的方向、已经验证的结果，以及仍然需要 Human 审美判断的少数问题。
 
 即使使用完全自主模式，也建议 Human 在第一个代表性页面完成后给一次审美反馈。Agent 能自主判断，但它不会自动拥有你的个人偏好。
+
+### 收费交付的标准 Prompt
+
+当任务是完整的付费交付（风格文档 + 锚定图 → UI 系统素材 → 成熟 UI 界面）时，用这条 Prompt 让 Agent 走生产管线：
+
+> 在 `workspace/<project>` 中按 `docs/pipeline.md` 执行一次完整交付。
+> S0：蒸馏 `brief.md`、`style.md` 和锚定图为一页 style digest，列出需要我澄清的问题并一次问完。
+> S1：用最便宜的路线产出 3–4 个结构性不同的方向草稿，contact sheet 并置后停下等我选择。
+> 我选定方向后继续：S2 将风格锁定为 `output/style-kit/`（tokens + 视觉语法 + 生成配置）；S3 按 `docs/model-routing.md` 路由生产全部素材，草稿廉价、精修高质、选定后只做局部编辑；S4 用 tokens 与素材构建全部核心页面，每页必须通过「截图—与锚定图比较—修订」循环，覆盖关键状态与目标视口；S5 打包 `output/delivery/` 并附使用说明。
+> 全程遵守成本纪律，在 LOG 记录实际 API 成本。交付前对照 brief 核对范围，然后停下等我验收。
 
 ### 不推荐的 Prompt
 
