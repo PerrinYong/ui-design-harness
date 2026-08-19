@@ -22,8 +22,15 @@ python tools\deliver.py init --project my-proj --prompt "..." --style-text "..."
 python tools\deliver.py prompt --project my-proj
 python tools\deliver.py prompt --project my-proj --phase continue --direction "B, merge C's materials"
 
+# optionally invoke an external runtime; prompt is sent by stdin and written to {prompt_file}
+# the runtime may consume either channel; user text is never interpolated into a shell command
+python tools\deliver.py run --project my-proj --agent-cmd 'my-runtime --repo "{repo}" --prompt-file "{prompt_file}"'
+
 # validate the delivery and write manifest.json (exit 0 = complete)
 python tools\deliver.py collect --project my-proj
+
+# contract tests
+python -m unittest discover -s tests -v
 ```
 
 ## `images.py`

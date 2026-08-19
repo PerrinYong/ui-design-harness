@@ -27,7 +27,7 @@ workspace/<project>/
 
 ### 2. 过程契约（pipeline + prompts）
 
-`docs/pipeline.md` 的六阶段视觉闭环 + `prompts/` 三个核心提示。Agent 是可替换的执行引擎（Codex / Copilot / Claude / 未来任何 runtime）。
+`docs/pipeline.md` 的五阶段视觉闭环 + `prompts/` 三个核心提示。Agent 是可替换的执行引擎（Codex / Copilot / Claude / 未来任何 runtime）。
 
 ### 3. 交付契约（UI Canvas）
 
@@ -57,6 +57,7 @@ output/delivery/
   "design": "DESIGN.md",
   "pages": ["ui/index.html"],
   "screenshots": ["ui/home-desktop.png", "ui/home-mobile.png"],
+  "invalid_screenshots": [],
   "assets": ["assets/hero.webp"],
   "files": [{ "path": "ui/index.html", "bytes": 8421, "sha256": "..." }]
 }
@@ -86,9 +87,9 @@ output/delivery/
 [2] deliver.py prompt    —— 输出该 job 的标准驱动提示
         ↓
     编排器把提示交给 Agent runtime 执行
-    （如 `codex exec --cd <repo> "<prompt>"`；runtime 可替换，不属于本契约）
+    （Prompt 通过 stdin 或 prompt 文件传入；runtime 可替换，不属于本契约）
         ↓
-[3] deliver.py collect   —— 校验交付完整性，生成 manifest.json（exit code 反映完整性）
+[3] deliver.py collect   —— 校验交付完整性（含至少两个目标视口截图），生成 manifest.json（exit code 反映完整性）
         ↓
 独立站读取 manifest 渲染预览 / 打包下载
 ```
@@ -97,9 +98,16 @@ output/delivery/
 
 - **本仓库不内嵌 Agent runtime**——runtime 是市场上进化最快的部件，通过命令行/API 外接；
 - **deliver.py 只做确定性工作**：物化输入、输出标准提示、校验与清点交付。不做设计判断，不做状态机；
+- **Runtime 不从命令行接收用户文本**：`run` 同时通过 stdin 和 `{prompt_file}` 提供 Prompt，以参数数组启动并禁用 shell，避免把用户输入拼进进程命令行；
 - **人审门在编排层实现**：Mode B 的方向选择（DIVERGE 后）对应独立站的「方向选择页」，交付验收对应「确认收货」；编排器在两个停点之间分两次调用 Agent；
 - 并发、队列、计费、沙箱隔离属于独立站编排器（见 `docs/product-blueprint.md` §4 后端架构），不属于本仓库。
 
 ## 两种模式的关系
 
 Mode A 是 Mode B 的手动执行形态：同一 workspace、同一 pipeline、同一交付契约。用 Mode A 验证质量与打磨提示，Mode B 的编排器只是把「人做的三次输入」程序化。任何在 Mode A 中的改进（提示、路由、工具）自动惠及 Mode B。
+
+程序入口的契约测试位于 `tests/test_deliver.py`，覆盖初始化、锚图可解码性、两阶段提示、交付完整性、截图可解码性、manifest、打包、项目路径边界和无 shell Runtime 调用。上线集成前运行：
+
+```powershell
+python -m unittest discover -s tests -v
+```

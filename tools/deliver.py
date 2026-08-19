@@ -19,12 +19,17 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+from PIL import Image, UnidentifiedImageError
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE_ROOT = REPO_ROOT / "workspace"
@@ -33,6 +38,12 @@ TEMPLATE = WORKSPACE_ROOT / "_template"
 ANCHOR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
 PAGE_EXTENSIONS = {".html", ".htm"}
 SCREENSHOT_EXTENSIONS = {".png", ".webp", ".jpg", ".jpeg"}
+PROJECT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+WINDOWS_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{index}" for index in range(1, 10)),
+    *(f"LPT{index}" for index in range(1, 10)),
+}
 
 
 class JobError(Exception):
@@ -44,9 +55,16 @@ def _now() -> str:
 
 
 def _workspace(project: str) -> Path:
-    if not project or any(ch in project for ch in "\\/:*?\"<>|"):
+    if (
+        not PROJECT_PATTERN.fullmatch(project)
+        or project in {".", ".."}
+        or project.split(".", 1)[0].upper() in WINDOWS_RESERVED_NAMES
+    ):
         raise JobError(f"Invalid project name: {project!r}")
-    return WORKSPACE_ROOT / project
+    workspace = (WORKSPACE_ROOT / project).resolve()
+    if workspace.parent != WORKSPACE_ROOT.resolve():
+        raise JobError(f"Project must stay directly inside workspace/: {project!r}")
+    return workspace
 
 
 # ---------------------------------------------------------------- init
@@ -78,6 +96,13 @@ def init_job(
             raise JobError(f"Anchor not found: {anchor}")
         if anchor.suffix.casefold() not in ANCHOR_EXTENSIONS:
             raise JobError(f"Unsupported anchor format: {anchor}")
+        try:
+            with Image.open(anchor) as reference:
+                reference.verify()
+                if reference.width < 1 or reference.height < 1:
+                    raise ValueError("empty image dimensions")
+        except (OSError, UnidentifiedImageError, ValueError) as exc:
+            raise JobError(f"Anchor is not a valid decodable image: {anchor}") from exc
         anchor_paths.append(anchor)
 
     shutil.copytree(TEMPLATE, workspace)
@@ -163,20 +188,22 @@ def run_agent(
 ) -> int:
     """Invoke an external Agent runtime with the standard prompt.
 
-    agent_cmd is a template with placeholders:
-      {prompt}       the prompt text inline (may contain newlines; shell-fragile on Windows)
-      {prompt_file}  path to a file containing the prompt (robust; preferred for orchestrators)
+    agent_cmd is an argv-like template with placeholders:
+      {prompt_file}  path to a file containing the prompt
       {repo} {workspace} {project}
-    Example: codex exec --cd "{repo}" "$(cat {prompt_file})"
+    Example: my-runtime --repo "{repo}" --prompt-file "{prompt_file}"
+    The prompt is also sent over stdin and its file path is exposed as
+    UI_DESIGN_PROMPT_FILE, so runtimes do not need a prompt-file option.
     The runtime is fully replaceable; this function is just deterministic glue.
     """
     prompt = build_prompt(project, phase, direction)
     workspace = _workspace(project)
     prompt_file = workspace / f".prompt-{phase}.txt"
     prompt_file.write_text(prompt, encoding="utf-8")
+    if "{prompt}" in agent_cmd:
+        raise JobError("Inline {prompt} is unsafe; use stdin or the {prompt_file} placeholder.")
     try:
         command = agent_cmd.format(
-            prompt=prompt,
             prompt_file=str(prompt_file),
             repo=str(REPO_ROOT),
             workspace=str(workspace),
@@ -184,8 +211,23 @@ def run_agent(
         )
     except KeyError as exc:
         raise JobError(f"Unknown placeholder in --agent-cmd: {exc}") from exc
+    argv = shlex.split(command, posix=True)
+    if not argv:
+        raise JobError("--agent-cmd resolved to an empty command.")
     print(f"[deliver] phase={phase} project={project}", file=sys.stderr)
-    completed = subprocess.run(command, shell=True, cwd=REPO_ROOT)
+    try:
+        environment = os.environ.copy()
+        environment["UI_DESIGN_PROMPT_FILE"] = str(prompt_file)
+        completed = subprocess.run(
+            argv,
+            shell=False,
+            cwd=REPO_ROOT,
+            input=prompt,
+            text=True,
+            env=environment,
+        )
+    except OSError as exc:
+        raise JobError(f"Could not start Agent runtime: {exc}") from exc
     return completed.returncode
 
 
@@ -209,6 +251,7 @@ def collect_delivery(project: str) -> dict:
     files: list[dict] = []
     pages: list[str] = []
     screenshots: list[str] = []
+    invalid_screenshots: list[str] = []
     assets: list[str] = []
 
     for path in sorted(delivery.rglob("*")):
@@ -221,6 +264,13 @@ def collect_delivery(project: str) -> dict:
             pages.append(rel)
         elif suffix in SCREENSHOT_EXTENSIONS and rel.startswith("ui/"):
             screenshots.append(rel)
+            try:
+                with Image.open(path) as screenshot:
+                    screenshot.verify()
+                    if screenshot.width < 1 or screenshot.height < 1:
+                        raise ValueError("empty image dimensions")
+            except (OSError, UnidentifiedImageError, ValueError):
+                invalid_screenshots.append(rel)
         elif rel.startswith("assets/"):
             assets.append(rel)
 
@@ -231,8 +281,10 @@ def collect_delivery(project: str) -> dict:
         missing.append("README.md")
     if not pages:
         missing.append("ui/*.html (at least one page)")
-    if not screenshots:
-        missing.append("ui/*.png|webp (at least one screenshot)")
+    if len(screenshots) < 2:
+        missing.append("ui/*.png|webp (at least two target-viewport screenshots)")
+    if invalid_screenshots:
+        missing.append("valid screenshots: " + ", ".join(invalid_screenshots))
 
     manifest = {
         "schema": 1,
@@ -243,6 +295,7 @@ def collect_delivery(project: str) -> dict:
         "design": "DESIGN.md" if (delivery / "DESIGN.md").is_file() else None,
         "pages": pages,
         "screenshots": screenshots,
+        "invalid_screenshots": invalid_screenshots,
         "assets": assets,
         "files": files,
     }
@@ -299,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument(
         "--agent-cmd",
         required=True,
-        help='Command template, e.g. codex exec --cd "{repo}" "{prompt}"',
+        help='Argv template; prompt is sent via stdin and {prompt_file} is also available.',
     )
     p_run.add_argument("--phase", choices=["start", "continue"], default="start")
     p_run.add_argument("--direction")
