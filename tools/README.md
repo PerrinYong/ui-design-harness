@@ -21,15 +21,29 @@ python tools\deliver.py init --project my-proj --prompt "..." --style-text "..."
 # production frontend: activates the stricter scope/build/test/QA/asset-system gate
 python tools\deliver.py init --project my-app --profile production-app --prompt "..." --style-text "..." --anchor ref1.png
 
-# print the standard driving prompt (start = UNDERSTAND+DIVERGE; continue = BUILD..DELIVER)
+# start = UNDERSTAND+DIVERGE
 python tools\deliver.py prompt --project my-proj
-python tools\deliver.py prompt --project my-proj --phase continue --direction "B, merge C's materials"
+
+# after the user selects a direction, record the contact sheet and build visual masters
+python tools\deliver.py approve --project my-proj --stage direction --reviewer Perrin `
+  --choice "B, merge C's materials" --evidence work\directions.png
+python tools\deliver.py prompt --project my-proj --phase master
+
+# after the user accepts at least three visual masters, unlock the full build
+python tools\deliver.py approve --project my-proj --stage visual-master --reviewer Perrin `
+  --evidence work\home.png --evidence work\flow.png --evidence work\records.png
+python tools\deliver.py prompt --project my-proj --phase build
 
 # optionally invoke an external runtime; prompt is sent by stdin and written to {prompt_file}
 # the runtime may consume either channel; user text is never interpolated into a shell command
 python tools\deliver.py run --project my-proj --agent-cmd 'my-runtime --repo "{repo}" --prompt-file "{prompt_file}"'
 
-# validate the delivery and write manifest.json (exit 0 = complete)
+# final approval evidence is relative to output/delivery
+python tools\deliver.py approve --project my-proj --stage final --reviewer Perrin `
+  --evidence ui\screenshots\home.png --evidence ui\screenshots\flow.png `
+  --evidence ui\screenshots\records.png
+
+# validate and write manifest.json; complete = technical_complete && visual_accepted
 python tools\deliver.py collect --project my-proj
 
 # contract tests
@@ -47,7 +61,28 @@ node tools\verify-ui.mjs http://127.0.0.1:4173/ `
   --build passed --tests passed --flow core-task
 ```
 
-The report checks browser/network errors, overflow, landmarks and undersized interactive targets. `deliver.py collect` refuses a production delivery whose build, tests or browser report did not pass.
+The report checks browser/network errors, overflow, landmarks and undersized interactive targets. It also executes optional `delivery-spec.json.visual_rules` against real DOM geometry. `deliver.py collect` refuses a production delivery whose build, tests or browser report did not pass.
+
+Supported visual rules:
+
+```json
+{
+  "visual_rules": [
+    { "id": "hero-cta", "type": "no-overlap", "a": "[data-ui='hero']", "b": "[data-ui='primary-action']" },
+    { "id": "hero-cta-gap", "type": "gap", "a": "[data-ui='hero']", "b": "[data-ui='primary-action']", "axis": "vertical", "min": 12, "max": 72 },
+    { "id": "tabbar-bottom", "screen": ["home", "records"], "type": "edge-alignment", "selector": "[data-ui='tabbar']", "edge": "bottom", "tolerance": 2 },
+    { "id": "cta-visible", "type": "within-viewport", "selector": "[data-ui='primary-action']" }
+  ]
+}
+```
+
+Rules can be scoped with `screen` and `viewport` as a string or array. They protect an already-decided composition contract; they do not judge beauty.
+
+Run deterministic layout-rule tests with:
+
+```powershell
+npm test --prefix tools
+```
 
 ## `images.py`
 

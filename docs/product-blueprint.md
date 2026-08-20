@@ -12,7 +12,9 @@
 Prompt + 美术风格文档 + 锚定图
         ↓  UNDERSTAND（风格蒸馏）
 DESIGN.md（tokens frontmatter + 散文式视觉理由，单文件）
-        ↓  Code-first 发散 → pairwise 选择
+        ↓  Code-first / Hybrid 发散 → pairwise 选择
+视觉母版（至少 3 个代表性页面，人审后才扩建）
+        ↓
 成熟 UI 界面（code + just-in-time 艺术素材，视觉自检循环）
         ↓  反向归集
 完整 UI 系统素材（从实际界面归集的 assets + DESIGN.md）
@@ -28,16 +30,16 @@ DESIGN.md（tokens frontmatter + 散文式视觉理由，单文件）
 
 ## 2. 生产管线（见 docs/pipeline.md）
 
-内部实现为六个动词的视觉闭环，不是流程自动化：
+内部实现为带三个高杠杆人审点的视觉闭环：
 
 ```text
-INPUT -> UNDERSTAND -> DIVERGE -> BUILD -> SEE & REFINE -> DELIVER
-            (DESIGN.md)  (code-first)  (JIT art)  (核心循环)
+INPUT -> UNDERSTAND -> DIVERGE -> VISUAL MASTER -> BUILD -> SEE & REFINE -> DELIVER
+            (DESIGN.md)  (方向人审)    (母版人审)       (核心循环)   (最终人审)
 ```
 
 关键架构决策（研究依据见 §6）：
 
-1. **Code-first 发散**：方向探索用 HTML/CSS/SVG（成本 token 级），不用图像模型批量出图；
+1. **按项目选发散媒介**：界面主导用 code-first；艺术主导用 hybrid，让 FAST 草图参与构图和气质判断，避免占位图把方向锁错；
 2. **DESIGN.md 单文件中间表示**：由 Agent 生成，用户不书写；内部状态，高级用户可展开修改；
 3. **Just-in-time 素材**：先建界面，需要时才生成艺术素材，交付时反向归集为素材系统——避免预生成素材库 80% 浪费；
 4. **Pairwise 评审**：方向与候选比较用相对偏好（A vs B），不用绝对打分（VLM 绝对分不稳定）；
@@ -72,8 +74,11 @@ INPUT -> UNDERSTAND -> DIVERGE -> BUILD -> SEE & REFINE -> DELIVER
 4. **一致性传导**：锚定图 → DESIGN.md → 每个素材/页面可向上追溯；风格漂移回 DESIGN.md 修正，不逐图打补丁。
 5. **视觉自检循环强制化**：页面未经「截图-比较-修订」循环不算完成；只信截图，不信设计说明文字（>25% 文字理由与实际 UI 不符——Design Theater）。
 6. **局部编辑优先**：已确认区域只做 scoped edit，保护已沉淀的审美决策。
-7. **人审只放在高杠杆点**：方向选定 + 交付验收两处；其余由多模态 Critic 执行（每轮只报 1–3 个最高影响问题）。
+7. **人审只放在高杠杆点**：方向选定 + 视觉母版 + 最终交付三处；其余由多模态 Critic 执行（每轮只报 1–3 个最高影响问题）。批准记录与当前截图哈希绑定，技术 QA 不得冒充视觉接受。
 8. **拒稿即数据**：否决原因一句话回写 DESIGN.md 禁则，形成项目内审美记忆。
+9. **现有产品先锁事实**：运行基线、冻结功能与合规文案，所有方向使用相同内容；防止用改产品掩盖 UI 能力不足。
+10. **Composition Contract + DOM 几何**：把主体、业务锚点、主行动、导航与留白关系写清，并对遮挡、间距、视口包含和贴边做确定性浏览器检查。
+11. **艺术融合是前端能力**：生成素材只有进入真实视口、完成边缘、色场、裁切、纹理和响应式融合后才算完成。
 
 ## 4. 商业化（独立站）
 

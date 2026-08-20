@@ -6,12 +6,13 @@ and validate/inventory the delivery. The Agent runtime stays external.
 
 CLI:
   python tools/deliver.py init    --project NAME --prompt TEXT [--style-file F] [--style-text T] [--anchor IMG ...]
-  python tools/deliver.py prompt  --project NAME [--phase start|continue] [--direction TEXT]
-  python tools/deliver.py run     --project NAME --agent-cmd TEMPLATE [--phase ...] [--direction ...]
+  python tools/deliver.py prompt  --project NAME [--phase start|master|build|review]
+  python tools/deliver.py approve --project NAME --stage direction|visual-master|final ...
+  python tools/deliver.py run     --project NAME --agent-cmd TEMPLATE [--phase ...]
   python tools/deliver.py collect --project NAME
   python tools/deliver.py pack    --project NAME
 
-Importable: init_job(), build_prompt(), run_agent(), collect_delivery(), pack_delivery().
+Importable: init_job(), build_prompt(), record_approval(), run_agent(), collect_delivery(), pack_delivery().
 """
 
 from __future__ import annotations
@@ -40,6 +41,8 @@ PAGE_EXTENSIONS = {".html", ".htm"}
 SCREENSHOT_EXTENSIONS = {".png", ".webp", ".jpg", ".jpeg"}
 DELIVERY_PROFILES = {"ui-canvas", "production-app"}
 PRODUCTION_STATES = {"normal", "loading", "empty", "error"}
+CREATIVE_MODES = {"code-first", "hybrid"}
+REVIEW_STAGES = {"direction", "visual-master", "final"}
 PROJECT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 WINDOWS_RESERVED_NAMES = {
     "CON", "PRN", "AUX", "NUL",
@@ -67,6 +70,64 @@ def _workspace(project: str) -> Path:
     if workspace.parent != WORKSPACE_ROOT.resolve():
         raise JobError(f"Project must stay directly inside workspace/: {project!r}")
     return workspace
+
+
+def _empty_review() -> dict:
+    return {
+        "schema": 1,
+        "direction": {"status": "pending"},
+        "visual-master": {"status": "pending"},
+        "final": {"status": "pending"},
+    }
+
+
+def _load_review(workspace: Path) -> dict:
+    path = workspace / "review.json"
+    if not path.is_file():
+        review = _empty_review()
+        path.write_text(json.dumps(review, ensure_ascii=False, indent=2), encoding="utf-8")
+        return review
+    try:
+        review = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise JobError(f"Review ledger is not valid JSON: {path}") from exc
+    if not isinstance(review, dict):
+        raise JobError(f"Review ledger must be an object: {path}")
+    return review
+
+
+def _safe_relative_file(base: Path, raw: str, label: str) -> Path:
+    candidate = (base / raw).resolve()
+    try:
+        candidate.relative_to(base.resolve())
+    except ValueError as exc:
+        raise JobError(f"{label} must stay inside {base}: {raw!r}") from exc
+    if not candidate.is_file():
+        raise JobError(f"{label} not found: {candidate}")
+    return candidate
+
+
+def _image_evidence(base: Path, paths: list[str], minimum: int, label: str) -> list[dict]:
+    unique = list(dict.fromkeys(item.strip() for item in paths if item.strip()))
+    if len(unique) < minimum:
+        raise JobError(f"{label} needs at least {minimum} image evidence file(s).")
+    evidence: list[dict] = []
+    for raw in unique:
+        target = _safe_relative_file(base, raw, label)
+        if target.suffix.casefold() not in SCREENSHOT_EXTENSIONS:
+            raise JobError(f"{label} must be PNG/WebP/JPEG: {target}")
+        try:
+            with Image.open(target) as image:
+                image.verify()
+                if image.width < 1 or image.height < 1:
+                    raise ValueError("empty image dimensions")
+        except (OSError, UnidentifiedImageError, ValueError) as exc:
+            raise JobError(f"{label} is not a decodable image: {target}") from exc
+        evidence.append({
+            "path": str(target.relative_to(base.resolve())).replace("\\", "/"),
+            "sha256": _sha256(target),
+        })
+    return evidence
 
 
 # ---------------------------------------------------------------- init
@@ -134,7 +195,7 @@ def init_job(
         copied.append(str(target.relative_to(workspace)).replace("\\", "/"))
 
     job = {
-        "schema": 2,
+        "schema": 3,
         "project": project,
         "profile": profile,
         "created_at": _now(),
@@ -146,8 +207,11 @@ def init_job(
         json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     delivery_spec = {
-        "schema": 1,
+        "schema": 2,
         "profile": profile,
+        "creative_mode": "hybrid" if profile == "production-app" else "code-first",
+        "visual_master_screens": [],
+        "visual_acceptance_required": profile == "production-app",
         "screens": [],
         "flows": [],
         "viewports": [
@@ -156,16 +220,20 @@ def init_job(
         ],
         "required_states": sorted(PRODUCTION_STATES) if profile == "production-app" else ["normal"],
         "asset_groups": [],
+        "visual_rules": [],
     }
     (workspace / "delivery-spec.json").write_text(
         json.dumps(delivery_spec, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (workspace / "review.json").write_text(
+        json.dumps(_empty_review(), ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
     return {
         "workspace": str(workspace.relative_to(REPO_ROOT)).replace("\\", "/"),
         "anchors": copied,
         "profile": profile,
-        "next": f"python tools/deliver.py prompt --project {project}",
+        "next": f"python tools/deliver.py prompt --project {project} --phase start",
     }
 
 
@@ -173,19 +241,33 @@ def init_job(
 
 START_PROMPT = """\
 在 `workspace/{project}` 中按 `docs/pipeline.md` 执行一次完整交付，遵循 `prompts/` 中的三个核心提示。
-交付等级：`{profile}`。UNDERSTAND 的第一步是完成 `delivery-spec.json`：锁定全部 screens、routes、关键 flows、真实 states、viewports 和实际需要的 asset groups；不得用聊天中的模糊表述替代范围锁。
+交付等级：`{profile}`。UNDERSTAND 的第一步是完成 `delivery-spec.json`：锁定全部 screens、routes、关键 flows、真实 states、viewports、visual_master_screens、creative_mode 和实际需要的 asset groups；不得用聊天中的模糊表述替代范围锁。
+若是现有产品重构，先运行并截图当前实现，在 brief.md 锁定功能、流程、按钮、合规文案和已确认素材；所有方向使用相同内容。为已确认的遮挡、间距、视口包含和贴边关系填写可选 visual_rules。
 UNDERSTAND：读取 `brief.md`、`style.md` 和锚定图，生成单文件 `output/DESIGN.md`（frontmatter tokens + 散文式视觉理由），需要澄清的问题一次问完。
-DIVERGE：用 HTML/CSS/SVG（占位图形，不烧图像模型）构建 3 个概念上真正不同的方向草稿，截图并 contact sheet 并置，pairwise 比较后给出你的偏好与理由，然后停下等待方向选择。
+DIVERGE：先区分锚定图的身份常量、可迁移规律、不应复制的表面元素和来源风险，再构建 3 个概念上真正不同的方向草稿。`code-first` 用 HTML/CSS/SVG 与占位艺术；`hybrid` 可为决定构图和气质的关键艺术使用 FAST 草图，但界面结构仍用代码。截图并 contact sheet 并置，pairwise 比较后给出你的偏好与理由，然后停下等待用户选择。
+不得把锚定图、Agent 自己的偏好或历史方向说明当作用户选择。用户明确回复后，由人或编排器运行 `python tools/deliver.py approve --project {project} --stage direction --reviewer <name> --choice <direction> --evidence <contact-sheet>` 记录选择。
 """
 
-CONTINUE_PROMPT = """\
-在 `workspace/{project}` 中继续 `{profile}` 交付。方向决定：{direction}
-BUILD：按选定方向用代码构建全部核心页面，艺术素材按界面实际需要 just-in-time 生产（按 `docs/model-routing.md` 三档路由，先占位后生成）。
+MASTER_PROMPT = """\
+在 `workspace/{project}` 中继续 `{profile}` 交付。已记录的人审方向：{direction}
+VISUAL MASTER：只实现 `delivery-spec.json.visual_master_screens` 指定的至少 3 个代表性页面。先定义主视觉、业务锚点、主行动、导航与留白的 Composition Contract；用真实排版、真实内容密度、接近最终的关键艺术和核心组件建立视觉母版；不得先扩展成全量 App。
 SEE & REFINE：每页强制「截图—与 DESIGN.md 和锚定图比较—每轮只修 1–3 个最高影响问题」循环，覆盖关键状态与目标视口（至少 mobile + desktop）。
-DELIVER：从实际 UI 反向归集素材系统，打包 `output/delivery/`（DESIGN.md、ui/ 含各视口截图、assets/、README.md），
-然后运行 `python tools/deliver.py collect --project {project}` 生成 manifest 并确认 complete=true。
-若等级是 production-app，还必须提供可构建源码、package scripts、自动化测试、逐屏截图、资产分组说明和 `ui/qa-report.json`；只做一个静态 HTML 或交互样稿不算完成。
-全程遵守成本纪律（cheap breadth, expensive convergence），在 LOG 记录实际 API 成本，完成后停下等待验收。
+将视觉母版截图并置，列出与锚定图仍存在的 1–3 个最大差距，然后停下等待用户确认。不得继续 BUILD，不得自行记录 visual-master approval。
+"""
+
+BUILD_PROMPT = """\
+在 `workspace/{project}` 中继续 `{profile}` 交付。方向与视觉母版均已由用户明确接受。
+BUILD：保护已接受视觉母版的构图与语言，用代码构建 delivery-spec 的全部页面、流程与状态；先复用已确认素材，确认缺口后才 just-in-time 生成。不要创造第二套首页、修改锁定文案或用新概念替换母版。
+SEE & REFINE：运行真实 UI，逐屏截图；检查图片与页面的边缘、色场、裁切、纹理和响应式融合，执行 visual_rules；使用独立 critic 上下文（可用时不得由同一 builder 自我终审），每轮只修 1–3 个最高影响问题，并回归已接受母版。
+DELIVER：从实际 UI 反向归集素材系统，打包 `output/delivery/`。production-app 必须包含可构建源码、路由、状态、测试、逐屏截图、资产消费者说明和 qa-report.json。
+完成后运行 `python tools/deliver.py prompt --project {project} --phase review` 准备最终视觉验收；在用户接受前，不得声称 complete=true 或打包。
+"""
+
+REVIEW_PROMPT = """\
+对 `workspace/{project}` 的 `{profile}` 交付执行最终视觉验收准备。运行 UI，按 delivery-spec 的 visual_master_screens 和核心流程生成可直接比较的逐屏截图与 contact sheet。
+只报告可见结果：范围是否完整、与已接受母版是否一致、当前最高影响的 1–3 个问题。不要用 build/test/QA 通过替代审美判断。
+如仍有问题，局部修订并重新截图；准备完成后停下等待用户明确接受。不得自行执行 final approval。
+用户接受后，由人或编排器运行 `python tools/deliver.py approve --project {project} --stage final --reviewer <name> --evidence <delivery-relative-screen> ...`，再 collect 与 pack。
 """
 
 
@@ -198,13 +280,106 @@ def build_prompt(project: str, phase: str = "start", direction: str | None = Non
     profile = job.get("profile", "ui-canvas")
     if phase == "start":
         return START_PROMPT.format(project=project, profile=profile)
-    if phase == "continue":
-        return CONTINUE_PROMPT.format(
-            project=project,
-            profile=profile,
-            direction=(direction or "沿用上一轮人工选定的方向").strip(),
+    review = _load_review(workspace)
+    if phase in {"continue", "master"}:
+        selected = review.get("direction", {})
+        if selected.get("status") != "accepted" or not selected.get("choice"):
+            raise JobError("Direction has not been explicitly approved in review.json.")
+        if direction and direction.strip() != str(selected["choice"]).strip():
+            raise JobError("--direction conflicts with the approved direction in review.json.")
+        return MASTER_PROMPT.format(project=project, profile=profile, direction=selected["choice"])
+    if phase in {"build", "review"}:
+        master = review.get("visual-master", {})
+        if master.get("status") != "accepted":
+            raise JobError("Visual master has not been explicitly approved in review.json.")
+        template = BUILD_PROMPT if phase == "build" else REVIEW_PROMPT
+        return template.format(project=project, profile=profile)
+    raise JobError(f"Unknown phase: {phase!r} (use start | master | build | review)")
+
+
+def record_approval(
+    project: str,
+    stage: str,
+    reviewer: str,
+    *,
+    choice: str | None = None,
+    evidence: list[str] | None = None,
+    notes: str | None = None,
+) -> dict:
+    """Record an explicit human review decision with hashed visual evidence."""
+    if stage not in REVIEW_STAGES:
+        raise JobError(f"Unknown review stage: {stage!r}")
+    if not reviewer.strip():
+        raise JobError("Reviewer must not be empty.")
+    workspace = _workspace(project)
+    review = _load_review(workspace)
+    spec_path = workspace / "delivery-spec.json"
+    try:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise JobError(f"delivery-spec.json is not valid: {spec_path}") from exc
+    masters = spec.get("visual_master_screens", [])
+    master_count = len(masters) if isinstance(masters, list) else 0
+    provided = evidence or []
+
+    if stage == "direction":
+        if not choice or not choice.strip():
+            raise JobError("Direction approval requires --choice.")
+        hashed = _image_evidence(workspace, provided, 1, "direction comparison evidence")
+        review["direction"] = {
+            "status": "accepted", "review_kind": "human", "reviewer": reviewer.strip(),
+            "reviewed_at": _now(), "choice": choice.strip(), "evidence": hashed,
+            "notes": notes.strip() if notes else None,
+        }
+        review["visual-master"] = {"status": "pending"}
+        review["final"] = {"status": "pending"}
+    elif stage == "visual-master":
+        if review.get("direction", {}).get("status") != "accepted":
+            raise JobError("Approve a direction before approving visual masters.")
+        minimum = max(3 if spec.get("profile") == "production-app" else 1, master_count)
+        hashed = _image_evidence(workspace, provided, minimum, "visual master evidence")
+        review["visual-master"] = {
+            "status": "accepted", "review_kind": "human", "reviewer": reviewer.strip(),
+            "reviewed_at": _now(), "evidence": hashed,
+            "notes": notes.strip() if notes else None,
+        }
+        review["final"] = {"status": "pending"}
+    else:
+        if review.get("visual-master", {}).get("status") != "accepted":
+            raise JobError("Approve visual masters before final visual acceptance.")
+        delivery = workspace / "output" / "delivery"
+        if not delivery.is_dir():
+            raise JobError(f"Delivery directory not found: {delivery}")
+        delivered_spec = delivery / "delivery-spec.json"
+        spec_sha256 = None
+        if spec.get("profile") == "production-app":
+            if not delivered_spec.is_file():
+                raise JobError(f"Delivered scope missing: {delivered_spec}")
+            try:
+                delivered_scope = json.loads(delivered_spec.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise JobError(f"Delivered scope is not valid JSON: {delivered_spec}") from exc
+            if delivered_scope != spec:
+                raise JobError("Workspace and delivered delivery-spec.json differ; sync scope first.")
+            spec_sha256 = _sha256(delivered_spec)
+        minimum = max(3 if spec.get("profile") == "production-app" else 1, master_count)
+        hashed = _image_evidence(delivery, provided, minimum, "final visual evidence")
+        review["final"] = {
+            "status": "accepted", "review_kind": "human", "reviewer": reviewer.strip(),
+            "reviewed_at": _now(), "evidence": hashed,
+            "delivery_spec_sha256": spec_sha256,
+            "notes": notes.strip() if notes else None,
+        }
+
+    (workspace / "review.json").write_text(
+        json.dumps(review, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    delivery_review = workspace / "output" / "delivery" / "review.json"
+    if delivery_review.parent.is_dir():
+        delivery_review.write_text(
+            json.dumps(review, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-    raise JobError(f"Unknown phase: {phase!r} (use start | continue)")
+    return review
 
 
 # ---------------------------------------------------------------- run
@@ -290,11 +465,19 @@ def _validate_production_delivery(delivery: Path, spec: dict, errors: list[str])
     screens = spec.get("screens", [])
     flows = spec.get("flows", [])
     viewports = spec.get("viewports", [])
-    states = set(spec.get("required_states", []))
+    raw_states = spec.get("required_states", [])
+    states = set(str(item) for item in raw_states) if isinstance(raw_states, list) else set()
     asset_groups = spec.get("asset_groups", [])
+    creative_mode = spec.get("creative_mode")
+    visual_masters = spec.get("visual_master_screens", [])
+    visual_rules = spec.get("visual_rules", [])
 
     if spec.get("profile") != "production-app":
         errors.append("delivery-spec.json profile=production-app")
+    if creative_mode not in CREATIVE_MODES:
+        errors.append("delivery-spec.json creative_mode (code-first or hybrid)")
+    if spec.get("visual_acceptance_required") is not True:
+        errors.append("delivery-spec.json visual_acceptance_required=true")
     if not isinstance(screens, list) or len(screens) < 3:
         errors.append("delivery-spec.json screens (at least three)")
         screens = []
@@ -304,9 +487,30 @@ def _validate_production_delivery(delivery: Path, spec: dict, errors: list[str])
         errors.append("delivery-spec.json viewports (mobile and desktop)")
     if not PRODUCTION_STATES.issubset(states):
         errors.append("delivery-spec.json required_states (normal/loading/empty/error)")
-    if not isinstance(asset_groups, list) or len(set(asset_groups)) < 3:
+    if (
+        not isinstance(asset_groups, list)
+        or not all(isinstance(item, str) and item for item in asset_groups)
+        or len(set(asset_groups)) < 3
+    ):
         errors.append("delivery-spec.json asset_groups (at least three real groups)")
         asset_groups = []
+    if not isinstance(visual_rules, list):
+        errors.append("delivery-spec.json visual_rules must be an array")
+        visual_rules = []
+    valid_rule_types = {"no-overlap", "gap", "edge-alignment", "within-viewport"}
+    visual_rule_ids: list[str] = []
+    for rule in visual_rules:
+        if (
+            not isinstance(rule, dict)
+            or not isinstance(rule.get("id"), str)
+            or not rule["id"].strip()
+            or rule.get("type") not in valid_rule_types
+        ):
+            errors.append("every visual rule needs a non-empty id and supported type")
+            continue
+        visual_rule_ids.append(rule["id"])
+    if len(set(visual_rule_ids)) != len(visual_rule_ids):
+        errors.append("delivery-spec.json visual rule ids must be unique")
 
     screen_ids: list[str] = []
     for screen in screens:
@@ -323,6 +527,17 @@ def _validate_production_delivery(delivery: Path, spec: dict, errors: list[str])
             target = delivery / str(capture)
             if not target.is_file():
                 errors.append(f"capture {capture}")
+
+    if (
+        not isinstance(visual_masters, list)
+        or not all(isinstance(item, str) and item for item in visual_masters)
+        or len(set(visual_masters)) < 3
+    ):
+        errors.append("delivery-spec.json visual_master_screens (at least three)")
+        visual_masters = []
+    unknown_masters = sorted(set(str(item) for item in visual_masters) - set(screen_ids))
+    if unknown_masters:
+        errors.append("visual master screens not declared: " + ", ".join(unknown_masters))
 
     assets_readme = delivery / "assets" / "README.md"
     if not assets_readme.is_file():
@@ -354,6 +569,26 @@ def _validate_production_delivery(delivery: Path, spec: dict, errors: list[str])
             errors.append(f"ui/qa-report.json checks.{check}=passed")
     if qa and qa.get("errors"):
         errors.append("ui/qa-report.json errors must be empty")
+    reported_visual_rules = qa.get("visual_rules", []) if qa else []
+    if visual_rule_ids:
+        if not isinstance(reported_visual_rules, list):
+            errors.append("ui/qa-report.json visual_rules must be an array")
+            reported_visual_rules = []
+        passed_rule_ids = {
+            str(item.get("id"))
+            for item in reported_visual_rules
+            if isinstance(item, dict) and item.get("status") == "passed"
+        }
+        failed_rule_ids = {
+            str(item.get("id"))
+            for item in reported_visual_rules
+            if isinstance(item, dict) and item.get("status") != "passed"
+        }
+        missing_rule_ids = sorted(set(visual_rule_ids) - passed_rule_ids)
+        if missing_rule_ids:
+            errors.append("qa missing passed visual rules: " + ", ".join(missing_rule_ids))
+        if failed_rule_ids:
+            errors.append("qa failed visual rules: " + ", ".join(sorted(failed_rule_ids)))
     tested_screens = set(qa.get("screens", [])) if qa else set()
     missing_screens = sorted(set(screen_ids) - tested_screens)
     if missing_screens:
@@ -372,7 +607,53 @@ def _validate_production_delivery(delivery: Path, spec: dict, errors: list[str])
         "screens": screen_ids,
         "flows": len(flows) if isinstance(flows, list) else 0,
         "asset_groups": sorted(set(str(item) for item in asset_groups)),
+        "creative_mode": creative_mode,
+        "visual_master_screens": list(visual_masters),
+        "visual_rules": sorted(set(visual_rule_ids)),
         "qa": qa,
+    }
+
+
+def _validate_visual_acceptance(delivery: Path, spec: dict, errors: list[str]) -> dict:
+    review = _read_json(delivery / "review.json", "review.json", errors)
+    final = review.get("final", {}) if review else {}
+    if final.get("status") != "accepted" or final.get("review_kind") != "human":
+        errors.append("final human visual acceptance")
+    if not final.get("reviewer") or not final.get("reviewed_at"):
+        errors.append("final visual reviewer and reviewed_at")
+    delivered_spec = delivery / "delivery-spec.json"
+    if delivered_spec.is_file() and final.get("delivery_spec_sha256") != _sha256(delivered_spec):
+        errors.append("stale final approval scope")
+    evidence = final.get("evidence", []) if isinstance(final, dict) else []
+    masters = spec.get("visual_master_screens", [])
+    minimum = max(
+        3 if spec.get("profile") == "production-app" else 1,
+        len(masters) if isinstance(masters, list) else 0,
+    )
+    if not isinstance(evidence, list) or len(evidence) < minimum:
+        errors.append(f"final visual evidence (at least {minimum} images)")
+        evidence = []
+    verified: list[str] = []
+    for item in evidence:
+        if not isinstance(item, dict) or not item.get("path") or not item.get("sha256"):
+            errors.append("final visual evidence entries with path and sha256")
+            continue
+        raw = str(item["path"])
+        try:
+            target = _safe_relative_file(delivery, raw, "final visual evidence")
+        except JobError:
+            errors.append(f"final visual evidence file {raw}")
+            continue
+        if _sha256(target) != item["sha256"]:
+            errors.append(f"stale final visual evidence {raw}")
+            continue
+        verified.append(raw)
+    return {
+        "required": bool(spec.get("visual_acceptance_required")),
+        "accepted": not errors,
+        "reviewer": final.get("reviewer"),
+        "reviewed_at": final.get("reviewed_at"),
+        "evidence": verified,
     }
 
 
@@ -411,36 +692,55 @@ def collect_delivery(project: str) -> dict:
         elif rel.startswith("assets/"):
             assets.append(rel)
 
-    missing: list[str] = []
+    technical_missing: list[str] = []
     if not (delivery / "DESIGN.md").is_file():
-        missing.append("DESIGN.md")
+        technical_missing.append("DESIGN.md")
     if not (delivery / "README.md").is_file():
-        missing.append("README.md")
+        technical_missing.append("README.md")
     if not pages:
-        missing.append("ui/*.html (at least one page)")
+        technical_missing.append("ui/*.html (at least one page)")
     if len(screenshots) < 2:
-        missing.append("ui/*.png|webp (at least two target-viewport screenshots)")
+        technical_missing.append("ui/*.png|webp (at least two target-viewport screenshots)")
     if invalid_screenshots:
-        missing.append("valid screenshots: " + ", ".join(invalid_screenshots))
+        technical_missing.append("valid screenshots: " + ", ".join(invalid_screenshots))
 
     quality_gate: dict = {"profile": profile}
+    spec: dict = {}
     if profile == "production-app":
-        spec = _read_json(delivery / "delivery-spec.json", "delivery-spec.json", missing)
-        quality_gate.update(_validate_production_delivery(delivery, spec, missing))
+        spec = _read_json(
+            delivery / "delivery-spec.json", "delivery-spec.json", technical_missing
+        )
+        quality_gate.update(
+            _validate_production_delivery(delivery, spec, technical_missing)
+        )
+
+    visual_required = bool(spec.get("visual_acceptance_required")) if spec else False
+    visual_missing: list[str] = []
+    visual_gate = {"required": visual_required, "accepted": not visual_required}
+    if visual_required:
+        visual_gate = _validate_visual_acceptance(delivery, spec, visual_missing)
+    missing = technical_missing + visual_missing
+    technical_complete = not technical_missing
+    visual_accepted = not visual_missing
 
     manifest = {
-        "schema": 1,
+        "schema": 2,
         "project": project,
         "profile": profile,
         "generated_at": _now(),
-        "complete": not missing,
+        "technical_complete": technical_complete,
+        "visual_accepted": visual_accepted,
+        "complete": technical_complete and visual_accepted,
         "missing": missing,
+        "technical_missing": technical_missing,
+        "visual_missing": visual_missing,
         "design": "DESIGN.md" if (delivery / "DESIGN.md").is_file() else None,
         "pages": pages,
         "screenshots": screenshots,
         "invalid_screenshots": invalid_screenshots,
         "assets": assets,
         "quality_gate": quality_gate,
+        "visual_gate": visual_gate,
         "files": files,
     }
     (delivery / "manifest.json").write_text(
@@ -494,8 +794,17 @@ def main(argv: list[str] | None = None) -> int:
 
     p_prompt = sub.add_parser("prompt", help="Print the standard driving prompt.")
     p_prompt.add_argument("--project", required=True)
-    p_prompt.add_argument("--phase", choices=["start", "continue"], default="start")
-    p_prompt.add_argument("--direction", help="Chosen direction feedback for the continue phase.")
+    phases = ["start", "master", "build", "review", "continue"]
+    p_prompt.add_argument("--phase", choices=phases, default="start")
+    p_prompt.add_argument("--direction", help="Compatibility check for the approved direction.")
+
+    p_approve = sub.add_parser("approve", help="Record an explicit human visual review decision.")
+    p_approve.add_argument("--project", required=True)
+    p_approve.add_argument("--stage", choices=sorted(REVIEW_STAGES), required=True)
+    p_approve.add_argument("--reviewer", required=True)
+    p_approve.add_argument("--choice", help="Required for the direction stage.")
+    p_approve.add_argument("--evidence", action="append", default=[])
+    p_approve.add_argument("--notes")
 
     p_run = sub.add_parser("run", help="Invoke an external Agent runtime with the standard prompt.")
     p_run.add_argument("--project", required=True)
@@ -504,7 +813,7 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help='Argv template; prompt is sent via stdin and {prompt_file} is also available.',
     )
-    p_run.add_argument("--phase", choices=["start", "continue"], default="start")
+    p_run.add_argument("--phase", choices=phases, default="start")
     p_run.add_argument("--direction")
 
     p_collect = sub.add_parser("collect", help="Validate delivery and write manifest.json.")
@@ -527,6 +836,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.command == "prompt":
             print(build_prompt(args.project, args.phase, args.direction))
+        elif args.command == "approve":
+            print(json.dumps(record_approval(
+                args.project, args.stage, args.reviewer,
+                choice=args.choice, evidence=args.evidence, notes=args.notes,
+            ), ensure_ascii=False, indent=2))
         elif args.command == "run":
             return run_agent(args.project, args.agent_cmd, args.phase, args.direction)
         elif args.command == "collect":

@@ -10,14 +10,16 @@ Context + Tools + Workspace （+ 收费交付时的生产管线）
 
 日常创作完全自由；当任务是**收费的完整交付**时，Agent 按 [生产管线](docs/pipeline.md) 执行，以最少成本达到最佳审美质量。商业化定位与路线见 [产品蓝图](docs/product-blueprint.md)，模型选择见 [模型路由](docs/model-routing.md)。
 
+完整方法见 [从锚定图到成熟 UI](docs/anchor-to-ui-playbook.md)：先冻结产品事实，读取锚定图中的可迁移关系，优先复用已确认素材，用真实关键艺术建立视觉母版，把艺术与 UI 的融合当作前端工程，并用截图与 DOM 几何共同保护主体、行动、留白和导航关系。
+
 交付必须先选择等级：`ui-canvas` 是设计原型；`production-app` 才是带真实源码、路由、状态、构建、测试、浏览器 QA 和可复用素材系统的生产前端。详细门槛见 [交付标准](docs/delivery-standard.md)。
 
 ## 两种执行方式
 
 详见 [执行方式](docs/execution-modes.md)。两者共享同一 workspace 契约、pipeline 与交付契约（UI Canvas：HTML/CSS 元素树 + 截图 + 素材 + manifest.json）：
 
-- **Mode A — Agent Harness（当前主用）**：人把本仓库作为 Agent 工作目录，用 [使用手册](docs/user-guide.md) 的三次核心输入直接驱动交付；
-- **Mode B — 程序接口（独立站预留）**：程序通过 `tools/deliver.py` 的 `init` / `prompt` / `collect` 三个入口物化输入、获取标准驱动提示、校验并清点交付（manifest.json），Agent runtime 外接可替换。
+- **Mode A — Agent Harness（当前主用）**：人把本仓库作为 Agent 工作目录，在方向、视觉母版、最终交付三个停点明确验收；
+- **Mode B — 程序接口（独立站预留）**：程序通过 `tools/deliver.py` 的 `init` / `prompt` / `approve` / `collect` 物化输入、执行阶段门禁、记录外部人审、校验并清点交付，Agent runtime 外接可替换。
 
 ## 核心模型
 
@@ -28,12 +30,14 @@ BRIEF + STYLE + ANCHORS -> WORK -> OUTPUT
 ```
 
 - `brief.md`：产品、用户、目标、平台和真实约束。
-- `style.md`：原始美术方向、审美基线和持续积累的偏好。
+- `style.md`：原始美术方向、审美基线、锚定图转译、资产来源和持续积累的偏好。
 - `anchors/`：锚定图与其他多模态参考。
 - `work/`：完全自由的创作区，允许草稿、失败、发散和临时工具。
 - `output/`：当前值得继续使用的 UI 素材和界面。
 
 原始风格信息和图片比二次结构化数据更重要。Agent 直接理解它们，不要求先生成 style kernel、manifest、分析报告、状态或评分。
+
+现有产品重构时，`brief.md` 还必须冻结不可修改的功能、流程与合规文案，并给出当前实现的运行方式。视觉候选使用相同内容比较；否则得到的只是另一套产品，而不是更好的 UI。
 
 ## Workspace
 
@@ -43,6 +47,7 @@ workspace/
 |   |-- brief.md
 |   |-- style.md
 |   |-- anchors/        # 图片；README.md 可选地解释参考意图
+|   |-- review.json     # 三阶段显式人审账本
 |   |-- work/           # 自由探索区；方向草稿、候选比较
 |   `-- output/
 |       |-- DESIGN.md   # 收费交付时由 Agent 生成：tokens + 视觉理由（单文件）
@@ -156,8 +161,9 @@ Human 反馈最好表达审美关系，而不是操作状态：
 
 > 在 `workspace/<project>` 中按 `docs/pipeline.md` 执行一次完整交付，遵循 `prompts/` 中的三个核心提示。
 > UNDERSTAND：读取 `brief.md`、`style.md` 和锚定图，生成单文件 `output/DESIGN.md`（frontmatter tokens + 散文式视觉理由），需要我澄清的问题一次问完。
-> DIVERGE：用 HTML/CSS/SVG（占位图形，不烧图像模型）构建 3 个概念上真正不同的方向草稿，截图并 contact sheet 并置，pairwise 比较后给出你的偏好与理由，停下等我选择。
-> 我选定后继续：BUILD 用代码构建全部核心页面，艺术素材按界面实际需要 just-in-time 生产（按 `docs/model-routing.md` 三档路由，先占位后生成）；SEE & REFINE 每页强制「截图—与 DESIGN.md 和锚定图比较—每轮只修 1–3 个最高影响问题」循环，覆盖关键状态与目标视口；DELIVER 从实际 UI 反向归集素材系统，打包 `output/delivery/` 并附使用说明。
+> DIVERGE：按 creative_mode 构建 3 个概念上真正不同的方向；界面主导用 code-first，美术主导用 hybrid FAST 草图。截图并 contact sheet 并置，pairwise 比较，停下等我选择。
+> 我选定后先只做 delivery-spec 中至少 3 个视觉母版，使用真实排版、内容与关键艺术，截图并置后再次停下等我确认。母版确认前不得扩建完整 App。
+> 母版确认后：BUILD 全部页面、流程与状态；SEE & REFINE 每页强制截图比较；DELIVER 反向归集素材系统。最终展示当前逐屏截图，等我明确验收后再记录 final approval、collect 和 pack。
 > 全程遵守成本纪律（cheap breadth, expensive convergence），在 LOG 记录实际 API 成本。交付前对照 brief 核对范围，然后停下等我验收。
 
 ### 不推荐的 Prompt

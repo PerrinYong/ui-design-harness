@@ -91,14 +91,23 @@ def main() -> int:
             "npx --prefix tools playwright install chromium",
         )
 
-    # capture-page.mjs syntax
+    # Browser and layout tools
     if node:
-        ok, msg = run(["node", "--check", str(REPO_ROOT / "tools" / "capture-page.mjs")])
-        check("tools/capture-page.mjs", ok, "ok" if ok else msg)
+        for script in ("capture-page.mjs", "verify-ui.mjs", "layout-rules.mjs"):
+            ok, msg = run(["node", "--check", str(REPO_ROOT / "tools" / script)])
+            check(f"tools/{script}", ok, "ok" if ok else msg)
+        ok, msg = run([
+            "node", "--test",
+            str(REPO_ROOT / "tools" / "tests" / "layout-rules.test.mjs"),
+        ])
+        check("tools layout tests", ok, "ok" if ok else msg)
 
     # Workspace template integrity
     template = REPO_ROOT / "workspace" / "_template"
-    required = ["brief.md", "style.md", "delivery-spec.json", "anchors", "work", "output"]
+    required = [
+        "brief.md", "style.md", "delivery-spec.json", "review.json",
+        "anchors", "work", "output",
+    ]
     missing = [name for name in required if not (template / name).exists()]
     check(
         "workspace template",

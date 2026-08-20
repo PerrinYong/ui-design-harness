@@ -9,8 +9,9 @@ For each important anchor, briefly note:
 ```text
 filename
 - Why it matters:
-- Borrow:
-- Do not copy:
+- Identity constants to preserve:
+- Transferable relationships:
+- Surface elements not to copy:
 - Source or usage limits:
 ```
 

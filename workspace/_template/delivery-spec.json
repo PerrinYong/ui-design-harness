@@ -1,6 +1,9 @@
 {
-  "schema": 1,
+  "schema": 2,
   "profile": "ui-canvas",
+  "creative_mode": "code-first",
+  "visual_master_screens": [],
+  "visual_acceptance_required": false,
   "screens": [],
   "flows": [],
   "viewports": [
@@ -8,5 +11,6 @@
     { "name": "desktop", "width": 1440, "height": 1000 }
   ],
   "required_states": ["normal"],
-  "asset_groups": []
+  "asset_groups": [],
+  "visual_rules": []
 }

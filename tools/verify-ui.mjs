@@ -5,6 +5,8 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 
+import { evaluateLayoutRule, selectorsForRule } from "./layout-rules.mjs";
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -36,6 +38,25 @@ function viewportFor(capture) {
   return viewports.values().next().value;
 }
 
+function matchesScope(scope, current) {
+  if (scope === undefined || scope === null) return true;
+  if (Array.isArray(scope)) return scope.includes(current);
+  return scope === current;
+}
+
+function visualRulesFor(screenId, viewportName) {
+  const rules = spec.visual_rules ?? [];
+  if (!Array.isArray(rules)) {
+    errors.push("delivery-spec.json visual_rules must be an array");
+    return [];
+  }
+  return rules.filter(rule => (
+    rule && typeof rule === "object"
+    && matchesScope(rule.screen, screenId)
+    && matchesScope(rule.viewport, viewportName)
+  ));
+}
+
 const browser = await chromium.launch();
 try {
   for (const screen of spec.screens ?? []) {
@@ -48,6 +69,7 @@ try {
         continue;
       }
       const localErrors = [];
+      const localVisualRules = [];
       const page = await browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
         reducedMotion: "reduce",
@@ -88,6 +110,50 @@ try {
           if (spec.profile === "production-app") localErrors.push(message);
           else warnings.push(`${screen.id}: ${message}`);
         }
+        for (const rule of visualRulesFor(screen.id, viewport.name)) {
+          const selectors = selectorsForRule(rule);
+          const rects = await page.evaluate(items => {
+            const measured = {};
+            for (const [key, selector] of Object.entries(items)) {
+              if (typeof selector !== "string" || !selector.trim()) {
+                measured[key] = null;
+                continue;
+              }
+              try {
+                const element = document.querySelector(selector);
+                if (!element) {
+                  measured[key] = null;
+                  continue;
+                }
+                const style = getComputedStyle(element);
+                const rect = element.getBoundingClientRect();
+                if (style.visibility === "hidden" || style.display === "none" || rect.width <= 0 || rect.height <= 0) {
+                  measured[key] = null;
+                  continue;
+                }
+                measured[key] = {
+                  top: rect.top,
+                  right: rect.right,
+                  bottom: rect.bottom,
+                  left: rect.left,
+                  width: rect.width,
+                  height: rect.height,
+                };
+              } catch {
+                measured[key] = null;
+              }
+            }
+            return measured;
+          }, selectors);
+          const outcome = evaluateLayoutRule(rule, rects, {
+            width: viewport.width,
+            height: viewport.height,
+          });
+          localVisualRules.push(outcome);
+          if (outcome.status === "failed") {
+            localErrors.push(`visual rule ${outcome.id}: ${outcome.message}`);
+          }
+        }
         const target = resolve(deliveryRoot, capture);
         await mkdir(dirname(target), { recursive: true });
         await page.screenshot({ path: target, fullPage: true, animations: "disabled", caret: "hide" });
@@ -97,7 +163,14 @@ try {
         await page.close();
       }
       errors.push(...localErrors.map(item => `${screen.id}: ${item}`));
-      results.push({ screen: screen.id, route: screen.route, capture, viewport: viewport.name, errors: localErrors });
+      results.push({
+        screen: screen.id,
+        route: screen.route,
+        capture,
+        viewport: viewport.name,
+        errors: localErrors,
+        visual_rules: localVisualRules,
+      });
     }
   }
 } finally {
@@ -117,6 +190,11 @@ const report = {
   flows: values.flow,
   errors,
   warnings,
+  visual_rules: results.flatMap(item => item.visual_rules.map(rule => ({
+    screen: item.screen,
+    viewport: item.viewport,
+    ...rule,
+  }))),
   results,
 };
 await mkdir(dirname(reportPath), { recursive: true });

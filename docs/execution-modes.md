@@ -10,7 +10,7 @@
         人直接驱动 Agent             独立站/程序驱动 Agent
 ```
 
-## 共享核心：三个稳定契约
+## 共享核心：四个稳定契约
 
 无论哪种模式，系统只依赖三个契约。其余一切（Agent 选择、模型路由、生成细节）都是可替换的实现。
 
@@ -51,11 +51,15 @@ HTML/CSS UI Canvas 不自动等于生产 App。用户要求“可上线 App 前�
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "project": "my-proj",
   "generated_at": "2026-08-19T12:00:00Z",
+  "technical_complete": true,
+  "visual_accepted": true,
   "complete": true,
   "missing": [],
+  "technical_missing": [],
+  "visual_missing": [],
   "design": "DESIGN.md",
   "pages": ["ui/index.html"],
   "screenshots": ["ui/home-desktop.png", "ui/home-mobile.png"],
@@ -64,6 +68,10 @@ HTML/CSS UI Canvas 不自动等于生产 App。用户要求“可上线 App 前�
   "files": [{ "path": "ui/index.html", "bytes": 8421, "sha256": "..." }]
 }
 ```
+
+### 4. 人审契约（review ledger）
+
+`review.json` 只记录三次明确的人类决定：方向选择、视觉母版接受、最终视觉接受。每条视觉证据带 SHA-256；验收后截图发生变化时，`visual_accepted` 会失效。Agent 可以准备证据，但不得自行记录批准或从锚定图推断批准。
 
 ## Mode A — Agent Harness（当前主用）
 
@@ -86,12 +94,14 @@ HTML/CSS UI Canvas 不自动等于生产 App。用户要求“可上线 App 前�
         ↓
 [1] deliver.py init      —— 物化 workspace（写入 brief/style/anchors + .job.json），明确 ui-canvas 或 production-app
         ↓
-[2] deliver.py prompt    —— 输出该 job 的标准驱动提示
+[2] deliver.py prompt    —— 按 start / master / build / review 输出受门禁约束的提示
         ↓
     编排器把提示交给 Agent runtime 执行
     （Prompt 通过 stdin 或 prompt 文件传入；runtime 可替换，不属于本契约）
         ↓
-[3] deliver.py collect   —— 校验交付完整性（含至少两个目标视口截图），生成 manifest.json（exit code 反映完整性）
+[3] deliver.py approve   —— 编排器只在收到用户明确回复后记录方向、母版或最终批准
+        ↓
+[4] deliver.py collect   —— 分别校验 technical_complete 与 visual_accepted，生成 manifest.json
         ↓
 独立站读取 manifest 渲染预览 / 打包下载
 ```
@@ -99,16 +109,16 @@ HTML/CSS UI Canvas 不自动等于生产 App。用户要求“可上线 App 前�
 设计边界（刻意保持）：
 
 - **本仓库不内嵌 Agent runtime**——runtime 是市场上进化最快的部件，通过命令行/API 外接；
-- **deliver.py 只做确定性工作**：物化输入、输出标准提示、校验与清点交付。不做设计判断，不做状态机；
+- **deliver.py 只做确定性工作**：物化输入、输出标准提示、记录外部人审决定、校验与清点交付；它不做审美判断；
 - **Runtime 不从命令行接收用户文本**：`run` 同时通过 stdin 和 `{prompt_file}` 提供 Prompt，以参数数组启动并禁用 shell，避免把用户输入拼进进程命令行；
-- **人审门在编排层实现**：Mode B 的方向选择（DIVERGE 后）对应独立站的「方向选择页」，交付验收对应「确认收货」；编排器在两个停点之间分两次调用 Agent；
+- **人审发生在编排层、证据落在工程内**：独立站负责显示 contact sheet、母版与最终截图，并仅在用户点击确认后调用 `approve`；`review.json` 是可审计快照，不是自动审美评分；
 - 并发、队列、计费、沙箱隔离属于独立站编排器（见 `docs/product-blueprint.md` §4 后端架构），不属于本仓库。
 
 ## 两种模式的关系
 
 Mode A 是 Mode B 的手动执行形态：同一 workspace、同一 pipeline、同一交付契约。用 Mode A 验证质量与打磨提示，Mode B 的编排器只是把「人做的三次输入」程序化。任何在 Mode A 中的改进（提示、路由、工具）自动惠及 Mode B。
 
-程序入口的契约测试位于 `tests/test_deliver.py`，覆盖初始化、锚图可解码性、两阶段提示、交付完整性、截图可解码性、manifest、打包、项目路径边界和无 shell Runtime 调用。上线集成前运行：
+程序入口的契约测试位于 `tests/test_deliver.py`，覆盖初始化、锚图可解码性、分阶段提示、人审顺序、证据哈希失效、交付完整性、manifest、打包、项目路径边界和无 shell Runtime 调用。上线集成前运行：
 
 ```powershell
 python -m unittest discover -s tests -v

@@ -63,7 +63,16 @@ class DeliveryInterfaceTests(unittest.TestCase):
             json.loads((workspace / "delivery-spec.json").read_text(encoding="utf-8"))["profile"],
             "ui-canvas",
         )
+        self.assertTrue((workspace / "review.json").is_file())
         self.assertIn("launch-page", deliver.build_prompt("launch-page"))
+        comparison = workspace / "work" / "directions.png"
+        Image.new("RGB", (1200, 800), "white").save(comparison)
+        with self.assertRaises(deliver.JobError):
+            deliver.build_prompt("launch-page", "continue", "Chosen direction")
+        deliver.record_approval(
+            "launch-page", "direction", "Perrin",
+            choice="Chosen direction", evidence=["work/directions.png"],
+        )
         self.assertIn(
             "Chosen direction",
             deliver.build_prompt("launch-page", "continue", "Chosen direction"),
@@ -192,8 +201,11 @@ class DeliveryInterfaceTests(unittest.TestCase):
             Image.new("RGB", (390, 844), "white").save(delivery / capture)
             screens.append({"id": screen_id, "route": f"/#{screen_id}", "captures": [capture]})
         spec = {
-            "schema": 1,
+            "schema": 2,
             "profile": "production-app",
+            "creative_mode": "hybrid",
+            "visual_master_screens": ["home", "flow", "records"],
+            "visual_acceptance_required": True,
             "screens": screens,
             "flows": [{"id": "core", "steps": ["home", "flow", "records"]}],
             "viewports": [
@@ -202,8 +214,17 @@ class DeliveryInterfaceTests(unittest.TestCase):
             ],
             "required_states": ["normal", "loading", "empty", "error"],
             "asset_groups": ["brand", "icons", "art"],
+            "visual_rules": [
+                {
+                    "id": "tabbar-pinned",
+                    "type": "edge-alignment",
+                    "selector": "[data-ui='tabbar']",
+                    "edge": "bottom",
+                }
+            ],
         }
         (delivery / "delivery-spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        (workspace / "delivery-spec.json").write_text(json.dumps(spec), encoding="utf-8")
         (ui / "index.html").write_text("<!doctype html>", encoding="utf-8")
         (ui / "package.json").write_text(
             json.dumps({"scripts": {"build": "build", "test": "test"}}), encoding="utf-8"
@@ -216,15 +237,100 @@ class DeliveryInterfaceTests(unittest.TestCase):
                 "checks": {"build": "passed", "tests": "passed", "browser": "passed"},
                 "screens": ["home", "flow", "records"],
                 "flows": ["core"],
+                "visual_rules": [
+                    {
+                        "screen": "home",
+                        "viewport": "mobile",
+                        "id": "tabbar-pinned",
+                        "type": "edge-alignment",
+                        "status": "passed",
+                    }
+                ],
                 "errors": [],
             }),
             encoding="utf-8",
         )
 
+        before_review = deliver.collect_delivery("production")
+        self.assertTrue(before_review["technical_complete"], before_review["technical_missing"])
+        self.assertEqual(before_review["quality_gate"]["visual_rules"], ["tabbar-pinned"])
+        self.assertFalse(before_review["visual_accepted"])
+        self.assertFalse(before_review["complete"])
+
+        qa_path = ui / "qa-report.json"
+        qa = json.loads(qa_path.read_text(encoding="utf-8"))
+        qa_without_visual_rules = dict(qa)
+        qa_without_visual_rules.pop("visual_rules")
+        qa_path.write_text(json.dumps(qa_without_visual_rules), encoding="utf-8")
+        missing_visual_rule = deliver.collect_delivery("production")
+        self.assertFalse(missing_visual_rule["technical_complete"])
+        self.assertIn(
+            "qa missing passed visual rules: tabbar-pinned",
+            missing_visual_rule["technical_missing"],
+        )
+        qa_path.write_text(json.dumps(qa), encoding="utf-8")
+
+        bypass_spec = dict(spec, visual_acceptance_required=False)
+        (delivery / "delivery-spec.json").write_text(json.dumps(bypass_spec), encoding="utf-8")
+        bypass = deliver.collect_delivery("production")
+        self.assertFalse(bypass["technical_complete"])
+        self.assertIn(
+            "delivery-spec.json visual_acceptance_required=true", bypass["technical_missing"]
+        )
+        (delivery / "delivery-spec.json").write_text(json.dumps(spec), encoding="utf-8")
+
+        comparison = workspace / "work" / "directions.png"
+        Image.new("RGB", (1200, 800), "white").save(comparison)
+        deliver.record_approval(
+            "production", "direction", "Perrin",
+            choice="B", evidence=["work/directions.png"],
+        )
+        self.assertIn("B", deliver.build_prompt("production", "master"))
+        with self.assertRaises(deliver.JobError):
+            deliver.build_prompt("production", "build")
+        master_evidence = [
+            f"output/delivery/ui/screenshots/{screen_id}-mobile.png"
+            for screen_id in ("home", "flow", "records")
+        ]
+        deliver.record_approval(
+            "production", "visual-master", "Perrin", evidence=master_evidence,
+        )
+        self.assertIn("全部页面", deliver.build_prompt("production", "build"))
+        final_evidence = [
+            f"ui/screenshots/{screen_id}-mobile.png"
+            for screen_id in ("home", "flow", "records")
+        ]
+        deliver.record_approval(
+            "production", "final", "Perrin", evidence=final_evidence,
+        )
+
         manifest = deliver.collect_delivery("production")
         self.assertTrue(manifest["complete"], manifest["missing"])
+        self.assertTrue(manifest["technical_complete"])
+        self.assertTrue(manifest["visual_accepted"])
         self.assertEqual(manifest["quality_gate"]["flows"], 1)
         self.assertEqual(manifest["quality_gate"]["asset_groups"], ["art", "brand", "icons"])
+
+        deliver.record_approval(
+            "production", "direction", "Perrin",
+            choice="B refined", evidence=["work/directions.png"],
+        )
+        invalidated = deliver.collect_delivery("production")
+        self.assertFalse(invalidated["visual_accepted"])
+        deliver.record_approval(
+            "production", "visual-master", "Perrin", evidence=master_evidence,
+        )
+        deliver.record_approval(
+            "production", "final", "Perrin", evidence=final_evidence,
+        )
+
+        Image.new("RGB", (390, 844), "black").save(
+            delivery / "ui" / "screenshots" / "home-mobile.png"
+        )
+        stale = deliver.collect_delivery("production")
+        self.assertTrue(stale["technical_complete"])
+        self.assertFalse(stale["visual_accepted"])
+        self.assertTrue(any("stale" in item for item in stale["visual_missing"]))
 
 
 if __name__ == "__main__":

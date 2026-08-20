@@ -30,6 +30,8 @@ python tools\preflight.py
 
 ## 2. 准备素材（输入质量决定交付质量）
 
+如果是现有产品的视觉重构，建议先阅读 [从锚定图到成熟 UI](anchor-to-ui-playbook.md)。先运行旧版本并冻结功能、流程、按钮名称与合规文案，再开始方向发散；否则 Agent 很容易用“改变产品”代替“改好 UI”。
+
 创建项目：
 
 ```powershell
@@ -52,6 +54,11 @@ Copy-Item -Recurse workspace\_template workspace\my-project
 
 同时在 Brief 中明确 Delivery Level：方向稿、设计原型选择 `ui-canvas`；用户要求可上线、小程序/App 前端或生产代码时选择 `production-app`。后者必须填写 `delivery-spec.json` 的 screens、routes、flows、states、viewports 与 asset groups，不能用“完整 UI”替代范围锁。两种等级的完成门见 [交付标准](delivery-standard.md)。
 
+现有产品还需要填写：
+
+- **Content and Behavior Lock**：不可改变的功能、流程、路由、按钮名称、合规文案与数据行为；
+- **Existing Implementation**：当前代码、运行命令、基线截图、已确认功能和已知布局问题。
+
 ### 2.2 `style.md` — 说清楚什么感觉
 
 粘贴你的总体美术风格类型与基调文档。允许主观、模糊、有张力的表达（"温润但不寡淡"是合法输入），Agent 直接做多模态理解，**不需要**你翻译成参数。
@@ -63,6 +70,9 @@ Copy-Item -Recurse workspace\_template workspace\my-project
 - **Anchors**：如需要，说明各锚定图借鉴什么、不复制什么；
 - **Avoid**：不想看到的方向（俗套、竞品痕迹、文化误用）；
 - **Learned Preferences**：留空，交付过程中 Agent 会把你的反复反馈沉淀在这里。
+- **Anchor Transfer**：必须保留的身份、可迁移规律、不应照抄的表面元素和风险；
+- **Existing Assets and Provenance**：应优先复用的素材、来源与允许编辑范围；
+- **Composition Contracts**：主视觉、业务锚点、主行动、导航与留白的关系。
 
 ### 2.3 `anchors/` — 给视觉证据
 
@@ -88,7 +98,7 @@ Copy-Item -Recurse workspace\_template workspace\my-project
 
 ## 3. 驱动 Agent
 
-在仓库根目录启动 Agent（它会自动读到 `AGENTS.md`）。整个交付只需要 3 次核心输入。
+在仓库根目录启动 Agent（它会自动读到 `AGENTS.md`）。收费完整交付有三个不可合并的人审点：方向、视觉母版、最终交付。
 
 ### 3.1 启动交付（第 1 次输入）
 
@@ -96,7 +106,7 @@ Copy-Item -Recurse workspace\_template workspace\my-project
 
 > 在 `workspace/my-project` 中按 `docs/pipeline.md` 执行一次完整交付，遵循 `prompts/` 中的三个核心提示。
 > UNDERSTAND：读取 `brief.md`、`style.md` 和锚定图，生成单文件 `output/DESIGN.md`（frontmatter tokens + 散文式视觉理由），需要我澄清的问题一次问完。
-> DIVERGE：用 HTML/CSS/SVG（占位图形，不烧图像模型）构建 3 个概念上真正不同的方向草稿，截图并 contact sheet 并置，pairwise 比较后给出你的偏好与理由，停下等我选择。
+> DIVERGE：按 `delivery-spec.json.creative_mode` 构建 3 个概念上真正不同的方向；界面主导用 code-first，美术主导可用 hybrid FAST 草图。截图并 contact sheet 并置，pairwise 比较后给出你的偏好与理由，停下等我选择。
 
 Agent 会：先问澄清问题（一次性）→ 产出 DESIGN.md → 给你一张 3 方向并置的 contact sheet + 每个方向的说明。
 
@@ -108,27 +118,53 @@ Agent 会：先问澄清问题（一次性）→ 产出 DESIGN.md → 给你一�
 
 有效反馈的形式是「保留 X / 吸收 Y / 去掉 Z / 整体更 W」；无效反馈是「再好看一点」。
 
-然后让它继续：
+明确选择后，把决定与 contact sheet 写入人审账本，再让 Agent 只做视觉母版：
 
-> 按选定方向继续 BUILD 与 SEE & REFINE：用代码构建全部核心页面，素材按界面实际需要 just-in-time 生产（按 `docs/model-routing.md` 三档路由）；每页强制「截图—与 DESIGN.md 和锚定图比较—每轮只修 1–3 个最高影响问题」循环，覆盖关键状态与目标视口。完成后 DELIVER：从实际 UI 反向归集素材系统，打包 `output/delivery/`。全程遵守成本纪律，在 LOG 记录实际 API 成本，然后停下等我验收。
+```powershell
+python tools\deliver.py approve --project my-project --stage direction `
+  --reviewer Perrin --choice "B，融合 C 的材质" --evidence work\directions.png
+python tools\deliver.py prompt --project my-project --phase master
+```
 
-### 3.3 中途干预（可选，随时）
+### 3.3 验收视觉母版
+
+Agent 只制作 `visual_master_screens` 中的代表性页面并并置展示。确认构图、层级、关键素材和核心交互都成立后记录批准：
+
+```powershell
+python tools\deliver.py approve --project my-project --stage visual-master `
+  --reviewer Perrin --evidence work\home.png --evidence work\flow.png `
+  --evidence work\records.png
+python tools\deliver.py prompt --project my-project --phase build
+```
+
+此后 Agent 才扩展全部页面、流程、状态和资产系统。母版不满意就继续局部修订，不要提前 BUILD。
+
+### 3.4 中途干预（可选，随时）
 
 任何时候都可以插入局部反馈，Agent 会做 scoped edit 而不是推倒重来：
 
-> 首页 hero 太满，减少装饰密度；按钮的朱砂色出现太频繁，只留给主操作。
+> 首页 hero 太满，减少装饰密度；品牌强调色出现太频繁，只留给主操作。
 
 如果某类偏好会长期有效，加一句：
 
 > 把"装饰密度偏低"写进 style.md 的 Learned Preferences。
 
-### 3.4 验收（第 3 次输入）
+### 3.5 最终验收
 
 Agent 停在交付点后：
 
 > 运行 `output/delivery/` 里的 UI 给我看各视口截图；对照 brief 逐项确认范围；列出你认为仍需我判断的问题。
 
-不满意的项用 3.3 的方式继续局部修订；满意即完成。
+不满意的项用 3.4 的方式继续局部修订。满意后，记录 delivery 内当前截图并执行 collect：
+
+```powershell
+python tools\deliver.py approve --project my-project --stage final --reviewer Perrin `
+  --evidence ui\screenshots\home.png --evidence ui\screenshots\flow.png `
+  --evidence ui\screenshots\records.png
+python tools\deliver.py collect --project my-project
+```
+
+只有 `technical_complete` 与 `visual_accepted` 同时为 true，`complete` 才为 true。批准后的证据截图若被修改，哈希校验会让视觉验收失效。
 
 ---
 
@@ -142,6 +178,7 @@ Agent 停在交付点后：
 | `assets/` | 从实际 UI 归集的全部素材：SVG / PNG / WebP，含透明版；命名语义化 |
 | `ui/` | 可运行前端代码（UI Canvas 本体）+ 各视口截图 |
 | `README.md` | tokens 用法、素材清单、如何追加生产同风格素材（含生成配置） |
+| `review.json` | 方向、视觉母版、最终验收的证据与哈希快照 |
 | `manifest.json` | 机器可读交付清单（页面/截图/素材/校验和） |
 
 可用一条命令校验交付完整性并生成/刷新 manifest（exit 0 = 完整）：

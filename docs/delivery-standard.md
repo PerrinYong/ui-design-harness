@@ -18,8 +18,11 @@ Agent 必须先填写 `delivery-spec.json`，再开始视觉发散。最小结�
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "profile": "production-app",
+  "creative_mode": "hybrid",
+  "visual_master_screens": ["home", "form", "success"],
+  "visual_acceptance_required": true,
   "screens": [
     {
       "id": "home",
@@ -34,7 +37,24 @@ Agent 必须先填写 `delivery-spec.json`，再开始视觉发散。最小结�
     { "name": "desktop", "width": 1440, "height": 1000 }
   ],
   "required_states": ["normal", "loading", "empty", "error"],
-  "asset_groups": ["brand", "icons", "art", "ornaments"]
+  "asset_groups": ["brand", "icons", "art", "ornaments"],
+  "visual_rules": [
+    {
+      "id": "primary-action-visible",
+      "screen": "home",
+      "viewport": "mobile",
+      "type": "within-viewport",
+      "selector": "[data-ui='primary-action']"
+    },
+    {
+      "id": "tabbar-pinned",
+      "screen": "home",
+      "type": "edge-alignment",
+      "selector": "[data-ui='tabbar']",
+      "edge": "bottom",
+      "tolerance": 2
+    }
+  ]
 }
 ```
 
@@ -45,6 +65,7 @@ output/delivery/
 |-- DESIGN.md
 |-- delivery-spec.json
 |-- README.md
+|-- review.json         # 三阶段人审快照；最终截图带哈希
 |-- assets/
 |   |-- README.md       # 每组资产的消费者、变体、来源/提示和许可
 |   |-- brand/
@@ -78,7 +99,17 @@ node tools\verify-ui.mjs http://127.0.0.1:4173/ `
 - 横向溢出；
 - `main` 与页面标题是否存在；
 - 可见交互目标尺寸（`production-app` 中任一尺寸小于 40px 会失败）；
+- `visual_rules` 声明的元素不重叠、间距、视口包含和贴边关系；
 - 每个 screen 是否产生可解码截图。
+
+`visual_rules` 是已确认 Composition Contract 的机器化保护，不是审美评分。支持：
+
+- `no-overlap`：两个 selector 不得重叠；
+- `gap`：A 到 B 的水平或垂直间距必须落在 `min` / `max`；
+- `edge-alignment`：元素指定边必须在 `tolerance` 内贴合视口；
+- `within-viewport`：关键元素必须完整位于视口内。
+
+页面应为关键节点提供稳定的 `data-ui` selector，避免 QA 依赖易变的样式类名。
 
 ## 最终机器门
 
@@ -95,5 +126,6 @@ python tools\deliver.py collect --project my-app
 - package build/test scripts、真实 `src/` 与 `tests/`；
 - QA 报告中的 build、tests、browser 均为 passed，且没有 errors。
 - QA 报告覆盖 delivery-spec 中声明的全部 screen 与 flow。
+- 至少 3 个 visual master screen 已声明；最终人审已记录，证据截图仍与批准时哈希一致。
 
-机器门只能证明工程证据完整，不能替代 Human 对审美、产品范围和业务正确性的验收。方向选择与最终验收仍是两个强制的人审门。
+manifest 不再把技术证据与审美结论混为一谈：`technical_complete` 表示工程证据完整，`visual_accepted` 表示当前截图已由用户接受且未被修改，`complete` 要求两者同时通过。方向、视觉母版、最终交付是三个强制人审门。
